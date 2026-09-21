@@ -1,12 +1,14 @@
 import random
 import socket
 import select
+import threading
 
 class NetworkListener:
     def __init__(self):
         self.host = "0.0.0.0"
         self.service_ports = [21, 22, 80, 443]
         self.ghost_ports = set([1433, 1521, 3306, 5432, 6379, 27017]) | set(random.sample(range(1024, 65536), 10))
+        self.connection_counter = 0
         self.is_listening = False
         self.sockets = []
 #Mỗi socket là một port mà listener đang lắng nghe. 
@@ -21,10 +23,11 @@ class NetworkListener:
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                     sock.bind((self.host, port))
                     sock.listen(5)
-                    #sock.settimeout(0.5)  
-                    #mặc định accept() sẽ block cho đến khi có kết nối đến. settimeout để không bị chờ, nhưng nếu cỡ 20 port thì tốn 0.5x20 = 10s sau đó mới check lại cổng ý -> Không tối ưu.
                     self.sockets.append(sock)
                     print(f"Listening on {self.host}:{port}")
+                    #sock.settimeout(0.5)  
+                    #mặc định accept() sẽ block cho đến khi có kết nối đến. settimeout để không bị chờ, nhưng nếu cỡ 20 port thì tốn 0.5x20 = 10s sau đó mới check lại cổng ý -> Không tối ưu.
+                    
                 except Exception as e:
                     print(f"Failed to create socket for port {port}: {e}")
                     try:
@@ -46,10 +49,18 @@ class NetworkListener:
                         break
                     try:
                         client_socket, addr = sock.accept()
-                        print(f"Connection from {addr} on port {sock.getsockname()[1]}")
-                        client_socket.close()
+                        self.connection_counter += 1
+                        connection_id = f"conn_{self.connection_counter}"
+                        port = sock.getsockname()[1]
+                        worker_thread = threading.Thread(
+                            target=self._handle_connection, 
+                            args=(client_socket, addr, connection_id),
+                            daemon=True)
+                        worker_thread.start()
+                        print(f"Connection from {addr} on port {port} (ID: {connection_id})")
+                        #client_socket.close()
                     except Exception as e:
-                        print(f"Error accepting connection on port {sock.getsockname()[1]}: {e}")
+                        print(f"Error accepting connection on port {port}: {e}")
                         continue
 
 
