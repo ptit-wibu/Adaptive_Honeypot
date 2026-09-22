@@ -13,13 +13,13 @@ class NetworkListener:
         self.ghost_ports = set([1433, 1521, 3306, 5432, 6379, 27017]) | set(random.sample(range(1024, 65536), 10))
         self.connection_counter = 0
         self.is_listening = False
-        self.sockets = []
+        self.server_sockets = []
         self.event_queue = queue.Queue(maxsize=10000)  
 
         self.detection_thread = None
         self.client_sockets = [] # connection socket đang được xử lý
         self.worker_threads = []  #worker đang chạy
-        self.thread_lock = threading.Lock()  # Lock để bảo vệ truy cập vào connection_threads
+        self.thread_lock = threading.Lock()  # Lock để bảo vệ truy cập vào worker_threads
 
     def _handle_connection(self, client_socket, addr, connection_id):
         try:
@@ -89,7 +89,7 @@ class NetworkListener:
                     
                 sock.bind((self.host, port))
                 sock.listen(5)
-                self.sockets.append(sock)
+                self.server_sockets.append(sock)
                 print(f"Listening on {self.host}:{port}")
                 #sock.settimeout(0.5)  
                 #mặc định accept() sẽ block cho đến khi có kết nối đến. settimeout để không bị chờ, nhưng nếu cỡ 20 port thì tốn 0.5x20 = 10s sau đó mới check lại cổng ý -> Không tối ưu.
@@ -102,7 +102,7 @@ class NetworkListener:
                     pass
                 continue
 
-        if not self.sockets:
+        if not self.server_sockets:
             print("No sockets to listen on. Exiting.")
             return
             
@@ -117,7 +117,7 @@ class NetworkListener:
         print("Detection worker started.")
 
         while self.is_listening:
-            readable, _, _ = select.select(self.sockets, [], [], 0.5) #sử dụng select để kiểm tra các socket có sẵn để đọc, với timeout 0.5 giây
+            readable, _, _ = select.select(self.server_sockets, [], [], 0.5) #sử dụng select để kiểm tra các socket có sẵn để đọc, với timeout 0.5 giây
             for sock in readable:
                 if not self.is_listening:
                     break
@@ -146,12 +146,12 @@ class NetworkListener:
         self.is_listening = False
 
 
-        for sock in self.sockets:
+        for sock in self.server_sockets:
             try:
                 sock.close()
             except Exception as e:
                 print(f"Error closing socket: {e}")
-        self.sockets.clear()
+        self.server_sockets.clear()
         print("Stopped listening on all ports.")
 
         with self.thread_lock:
