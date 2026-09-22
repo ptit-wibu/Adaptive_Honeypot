@@ -1,70 +1,81 @@
-# Development Plan
+# Kế hoạch phát triển
 
-## 10-week plan
+## Tuần 1 — Kiến trúc và Network
 
-### Week 1 — Architecture and Network
-- Freeze architecture.
-- Create repository structure.
-- Implement `NetworkEvent`.
-- Start listener.
-- Write basic tests.
+- đóng băng kiến trúc;
+- tạo repository;
+- tạo `NetworkEvent`;
+- bắt đầu listener;
+- viết test cơ bản.
 
-### Week 2 — Listener and Minimal Deception
-- Connection/session handling.
-- Connection IDs.
-- Minimal response mechanism.
-- Bound payload handling.
+## Tuần 2 — Listener và Deception tối thiểu
 
-### Week 3 — Detection
-- Implement detection rules.
-- Implement detector.
-- Add unit tests.
-- Validate detection results.
+- xử lý connection/session;
+- tạo `connection_id`;
+- cơ chế response tối thiểu;
+- giới hạn payload.
 
-### Week 4 — Attacker State
-- Implement `AttackerState`.
-- Implement `AttackerTracker`.
-- Support multiple attackers.
-- Test state isolation.
+## Tuần 3 — Detection
 
-### Week 5 — Attack Stage
-- Implement stage classifier.
-- Validate transitions.
-- Add stage tests.
+- xây dựng detection rules;
+- triển khai detector;
+- unit test;
+- kiểm tra `DetectionResult`.
 
-### Week 6 — Adaptive Policy
-- Implement actions.
-- Implement rule-based policy.
-- Connect stage → policy.
-- Test action selection.
+## Tuần 4 — Attacker State
 
-### Week 7 — Deception Engine
-- Implement deception execution.
-- Fake banners.
-- Fake service responses.
-- Honeytokens.
-- End-to-end response tests.
+- triển khai `AttackerState`;
+- triển khai `AttackerTracker`;
+- hỗ trợ nhiều attacker;
+- kiểm tra isolation.
 
-### Week 8 — Telemetry and Storage
-- Implement collector.
-- Implement SQLite storage.
-- Add event correlation.
-- Integrate all layers.
+## Tuần 5 — Attack Stage
 
-### Week 9 — Evaluation
-- Static baseline.
-- Rule-based adaptive experiments.
-- Metrics.
-- Repeatable demo scenarios.
-- Debugging and stabilization.
+- triển khai stage classifier;
+- kiểm tra stage transition;
+- viết stage tests.
 
-### Week 10 — Q-learning and Finalization
-- Implement tabular Q-learning if MVP is stable.
-- Integrate reward.
-- Run comparison experiments.
-- Finalize documentation and presentation.
+## Tuần 6 — Adaptive Policy
 
-## Priority
+- triển khai action;
+- triển khai Rule-based Policy;
+- kết nối Stage → Policy;
+- kiểm tra action selection.
+
+## Tuần 7 — Deception Engine
+
+- triển khai Deception Engine;
+- fake banners;
+- fake service responses;
+- honeytokens;
+- test response end-to-end.
+
+## Tuần 8 — Telemetry và Storage
+
+- triển khai Telemetry Collector;
+- triển khai SQLite;
+- liên kết event;
+- tích hợp pipeline.
+
+## Tuần 9 — Đánh giá
+
+- Static Baseline;
+- Rule-based Adaptive;
+- xây dựng metric;
+- chạy demo scenario;
+- debug và ổn định.
+
+## Tuần 10 — Q-learning và hoàn thiện
+
+Nếu MVP đã ổn định:
+
+- triển khai Tabular Q-learning;
+- tích hợp reward;
+- chạy thí nghiệm;
+- hoàn thiện document;
+- chuẩn bị báo cáo và slide.
+
+## Thứ tự ưu tiên
 
 ```text
 MVP Core
@@ -74,4 +85,4 @@ Telemetry / Evaluation
 Q-learning
 ```
 
-If Q-learning threatens the stability of the core pipeline, finish and document the stable MVP first.
+Nếu Q-learning ảnh hưởng đến sự ổn định của pipeline chính, ưu tiên hoàn thành và tài liệu hóa MVP trước.

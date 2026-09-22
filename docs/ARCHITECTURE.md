@@ -1,8 +1,6 @@
-# Architecture
+# Kiến trúc hệ thống
 
-## 1. Architectural Principle
-
-The system is divided into independent layers with explicit contracts:
+## 1. Nguyên tắc
 
 ```text
 Network
@@ -11,9 +9,9 @@ Detection
    ↓
 Attacker Tracking
    ↓
-State
+Attacker State
    ↓
-Stage Classification
+Attack Stage
    ↓
 Adaptive Policy
    ↓
@@ -22,17 +20,15 @@ Deception
 Response
 ```
 
-Telemetry observes the pipeline without becoming a decision-making layer.
+Telemetry quan sát toàn bộ pipeline nhưng không phải một tầng quyết định riêng.
 
-## 2. Components
+## 2. Trách nhiệm module
 
-### app/main.py
-Application entry point. Creates components, connects dependencies, and starts the system. It should contain minimal business logic.
+### `app/main.py`
+Điểm khởi chạy. Khởi tạo component, kết nối dependency và chạy hệ thống. Không chứa nhiều business logic.
 
-### network/events.py
-Defines `NetworkEvent`.
-
-Suggested fields:
+### `network/events.py`
+Định nghĩa `NetworkEvent`:
 
 ```text
 timestamp
@@ -44,18 +40,14 @@ payload
 connection_id
 ```
 
-### network/listener.py
-Accepts network traffic, manages connections, receives bounded payloads, and produces `NetworkEvent`.
+### `network/listener.py`
+Nhận traffic, quản lý connection, giới hạn payload và tạo `NetworkEvent`. Không quyết định Attack Stage hoặc Policy.
 
-The listener must not decide attack stage or deception policy.
+### `detection/rules.py`
+Chứa các luật phát hiện hành vi.
 
-### detection/rules.py
-Contains explicit detection rules for the initial behavior set.
-
-### detection/detector.py
-Consumes a `NetworkEvent` and produces a `DetectionResult`.
-
-Suggested fields:
+### `detection/detector.py`
+`NetworkEvent → DetectionResult` với:
 
 ```text
 attacker_id
@@ -65,10 +57,8 @@ severity
 evidence
 ```
 
-### attacker/state.py
-Represents the accumulated state of one attacker.
-
-Suggested fields:
+### `attacker/state.py`
+State tích lũy của một attacker:
 
 ```text
 attacker_id
@@ -87,62 +77,56 @@ current_stage
 current_action
 ```
 
-### attacker/tracker.py
-Maintains:
+### `attacker/tracker.py`
+Quản lý:
 
 ```text
 attacker_id → AttackerState
 ```
 
-It creates state for a new attacker and updates the correct state for subsequent events.
+Không sử dụng global `current_attacker` hoặc `current_stage`.
 
-There is no global `current_attacker`.
+### `attacker/stage.py`
+Suy luận `AttackStage` từ state và lịch sử.
 
-### attacker/stage.py
-Maps accumulated attacker state/history to an `AttackStage`.
+### `adaptive/action.py`
+Định nghĩa `DeceptionAction`.
 
-### adaptive/action.py
-Defines the deception action model or enum.
+### `adaptive/policy.py`
+Quyết định action. Ban đầu là Rule-based Policy; về sau có thể lựa chọn Q-learning Policy.
 
-### adaptive/policy.py
-Selects a deception action. The initial implementation is rule-based. Later it may delegate action selection to Q-learning.
+### `adaptive/reward.py`
+Tính reward từ state transition và kết quả interaction. Không chọn action.
 
-### adaptive/reward.py
-Calculates reward from state transition and outcome. It does not select the action.
-
-### adaptive/q_learning.py
-Implements tabular Q-learning.
-
-Formula:
+### `adaptive/q_learning.py`
+Triển khai Tabular Q-learning:
 
 ```text
 Q(s,a) ← Q(s,a) + α[r + γ max Q(s',a') - Q(s,a)]
 ```
 
-### deception/engine.py
-Executes a selected deception action.
+### `deception/engine.py`
+Thực thi action.
 
-### deception/banners.py
-Contains fake service banners.
+### `deception/banners.py`
+Chứa fake service banners.
 
-### deception/services.py
-Contains fake service responses.
+### `deception/services.py`
+Chứa fake service responses.
 
-### deception/honeytoken.py
-Contains fake credentials, API keys, usernames, files, or similar decoys.
+### `deception/honeytoken.py`
+Chứa username, password, API key, file hoặc tài nguyên giả.
 
-### telemetry/collector.py
-Collects structured events from multiple layers.
+### `telemetry/collector.py`
+Thu thập event từ các tầng.
 
-### storage/database.py
-Stores telemetry. SQLite is the initial storage target.
+### `storage/database.py`
+Lưu telemetry. SQLite là storage ban đầu.
 
-### config/settings.py
-Centralizes configurable ports, timeouts, limits, detection parameters, and deception parameters.
+### `config/settings.py`
+Quản lý port, timeout, payload limit, detection, deception và Q-learning parameters.
 
-## 3. Dependency Direction
-
-The preferred direction is:
+## 3. Hướng phụ thuộc
 
 ```text
 app
@@ -157,46 +141,36 @@ adaptive
  ↓
 deception
  ↓
-telemetry/storage
+telemetry / storage
 ```
 
-Lower-level components should not import `app.main`.
+Không import ngược `app.main` từ các tầng dưới.
 
-## 4. Multi-attacker Model
-
-Example:
+## 4. Multi-attacker
 
 ```text
-Attacker A (10.0.0.10)
+Attacker A
  ├── scan_count = 5
  ├── stage = RECONNAISSANCE
  └── action = SLOW_RESPONSE
 
-Attacker B (10.0.0.20)
+Attacker B
  ├── brute_force_count = 8
  ├── stage = INITIAL_ACCESS
  └── action = MISLEADING_BANNER
 ```
 
-The two states are independent.
+State của A không được làm thay đổi trực tiếp state của B.
 
-## 5. Session Identity
-
-`attacker_id` identifies the attacker for state aggregation.
-
-`connection_id` identifies a particular connection/session.
-
-Therefore:
+## 5. Attacker và connection
 
 ```text
-attacker_id = long-lived behavioral identity
-connection_id = session identity
+attacker_id   = định danh attacker
+connection_id = định danh session
 ```
 
-This permits reconstruction of an individual interaction while still aggregating behavior over time.
+Một attacker có thể có nhiều connection.
 
-## 6. Error Isolation
+## 6. Cách ly lỗi
 
-Telemetry/storage failures should not unnecessarily break detection, state tracking, or policy decisions.
-
-Payloads should be bounded to avoid excessive resource use.
+Lỗi telemetry/storage không nên làm hỏng state tracking hoặc adaptive decision nếu có thể cách ly. Payload mạng phải có giới hạn kích thước.

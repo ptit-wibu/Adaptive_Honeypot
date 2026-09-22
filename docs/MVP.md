@@ -1,19 +1,18 @@
-# MVP Specification
+# Đặc tả MVP
 
-## 1. MVP Objective
+## 1. Mục tiêu
 
-Demonstrate that the honeypot can observe attacker behavior and adapt its deception independently for multiple attackers.
+Chứng minh Honeypot có thể quan sát hành vi attacker và thay đổi deception độc lập cho nhiều attacker.
 
-## 2. Required Features
+## 2. Chức năng bắt buộc
 
 ### Network
-- Accept network interactions.
-- Assign `connection_id`.
-- Produce normalized events.
-- Bound payload size.
+- nhận network interaction;
+- tạo `connection_id`;
+- chuẩn hóa event;
+- giới hạn payload.
 
 ### Detection
-Initial behaviors:
 
 ```text
 SCAN
@@ -25,12 +24,11 @@ POST_EXPLOITATION
 ```
 
 ### Attacker Tracking
-- Maintain one state per attacker.
-- Support simultaneous attackers.
-- Update counters/history.
+- một state cho mỗi attacker;
+- hỗ trợ nhiều attacker;
+- cập nhật counter/history.
 
-### Stage
-Initial stages:
+### Attack Stage
 
 ```text
 UNKNOWN
@@ -41,9 +39,6 @@ POST_EXPLOITATION
 ```
 
 ### Adaptive Policy
-Use deterministic rules initially.
-
-Example:
 
 ```text
 RECONNAISSANCE → SLOW_RESPONSE
@@ -53,29 +48,29 @@ POST_EXPLOITATION → HONEYTOKEN_DECEPTION
 ```
 
 ### Deception
-Provide enough fake behavior to demonstrate adaptive differences.
+Có đủ fake behavior để chứng minh sự khác nhau giữa các action.
 
 ### Telemetry
-Record network, detection, adaptive, and response events.
+Ghi `NETWORK`, `DETECTION`, `ADAPTIVE`, `RESPONSE`.
 
 ### Storage
-SQLite is sufficient for the first implementation.
+SQLite đủ cho MVP.
 
-## 3. Explicitly Out of Scope
+## 3. Ngoài phạm vi MVP
 
-The MVP does not require:
+Không bắt buộc:
 
-- Random Forest
-- Deep learning
-- LLM-based detection
-- distributed deployment
-- full SIEM functionality
-- production-grade SSH/FTP implementations
-- advanced NAT/shared-IP attribution
-- complex attacker fingerprinting
-- large-scale orchestration
+- Random Forest;
+- Deep Learning;
+- LLM-based Detection;
+- hạ tầng phân tán;
+- SIEM đầy đủ;
+- SSH/FTP production-grade;
+- attribution nâng cao trong NAT/shared-IP;
+- fingerprint attacker phức tạp;
+- orchestration quy mô lớn.
 
-## 4. Acceptance Scenario
+## 4. Kịch bản chấp nhận
 
 ### Attacker A
 
@@ -87,7 +82,7 @@ RECONNAISSANCE
 SLOW_RESPONSE
 ```
 
-Later:
+Sau đó:
 
 ```text
 EXPLOIT
@@ -107,15 +102,15 @@ INITIAL_ACCESS
 MISLEADING_BANNER
 ```
 
-The state of A must not alter the state of B.
+State của A không được làm thay đổi state của B.
 
 ## 5. Definition of Done
 
-The MVP is complete when:
+MVP hoàn thành khi:
 
-1. The complete pipeline executes end-to-end.
-2. Multiple attackers can be tracked independently.
-3. Different stages produce different deception actions.
-4. Telemetry reconstructs interactions using attacker and connection IDs.
-5. Automated tests cover the core modules.
-6. A repeatable demo scenario can be executed.
+1. Pipeline chạy end-to-end.
+2. Nhiều attacker được theo dõi độc lập.
+3. Stage khác nhau tạo action khác nhau.
+4. Telemetry tái dựng được interaction bằng `attacker_id` và `connection_id`.
+5. Core module có automated test.
+6. Có demo scenario chạy lặp lại.

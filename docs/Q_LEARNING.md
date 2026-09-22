@@ -1,12 +1,12 @@
-# Q-learning Design
+# Thiết kế Q-learning
 
-## 1. Purpose
+## 1. Mục đích
 
-Q-learning is an extension to the adaptive policy layer. It is not required for the first end-to-end MVP.
+Q-learning là phần mở rộng của `Adaptive Policy`, không phải điều kiện để hoàn thành pipeline MVP đầu tiên.
 
-The implementation is intentionally tabular and small.
+Thiết kế ban đầu dùng Tabular Q-learning để giữ mô hình nhỏ, dễ kiểm thử và dễ giải thích.
 
-## 2. Policy Placement
+## 2. Vị trí trong kiến trúc
 
 ```text
 Attack Stage
@@ -22,9 +22,9 @@ Adaptive Policy
 
 ## 3. State
 
-Keep the state space small enough for a table.
+State cần nhỏ để Q-table không phát triển quá lớn.
 
-Initial conceptual state:
+State khái niệm:
 
 ```text
 (
@@ -34,11 +34,9 @@ Initial conceptual state:
 )
 ```
 
-The exact encoding should be finalized after the rule-based pipeline is working.
+Cách encode cụ thể được chốt sau khi Rule-based Policy chạy ổn định.
 
 ## 4. Action
-
-Actions come from:
 
 ```text
 NORMAL
@@ -50,7 +48,7 @@ HONEYTOKEN_DECEPTION
 
 ## 5. Reward
 
-Initial experimental reward signals:
+Các tín hiệu reward thực nghiệm ban đầu:
 
 ```text
 continued interaction     +1
@@ -60,37 +58,33 @@ honeytoken interaction    +5
 disconnect                -1
 ```
 
-These values are tunable experimental parameters, not universal ground truth.
+Đây là tham số thực nghiệm có thể điều chỉnh, không phải giá trị đúng tuyệt đối.
 
-## 6. Update
-
-The standard update is:
+## 6. Công thức
 
 ```text
 Q(s,a) ← Q(s,a) + α[r + γ max Q(s',a') - Q(s,a)]
 ```
 
-Where:
+Trong đó:
 
-- `α` = learning rate
-- `γ` = discount factor
-- `r` = observed reward
-- `s` = current state
-- `a` = selected action
-- `s'` = next state
+- `α`: learning rate;
+- `γ`: discount factor;
+- `r`: reward;
+- `s`: state hiện tại;
+- `a`: action;
+- `s'`: state tiếp theo.
 
-An epsilon-greedy strategy may be used for exploration.
+Có thể dùng epsilon-greedy để cân bằng exploration và exploitation.
 
-## 7. Multi-attacker Handling
-
-Attacker states remain independent:
+## 7. Multi-attacker
 
 ```text
 Attacker A → State A
 Attacker B → State B
 ```
 
-The Q-table can be shared:
+Q-table có thể dùng chung:
 
 ```text
 Shared Q-table
@@ -98,13 +92,9 @@ Shared Q-table
  State A   State B
 ```
 
-This allows learning across interactions without merging attacker histories.
+Như vậy hệ thống học từ nhiều interaction mà không trộn lịch sử attacker.
 
-## 8. Integration Order
-
-Do not start with Q-learning.
-
-Required order:
+## 8. Thứ tự tích hợp
 
 ```text
 Network
@@ -114,13 +104,13 @@ Network
 → Rule-based Policy
 → Deception
 → Telemetry
-→ End-to-end tests
+→ End-to-end Test
 → Q-learning
 ```
 
-## 9. Evaluation
+## 9. Đánh giá
 
-Compare:
+So sánh:
 
 ```text
 Static
@@ -130,4 +120,4 @@ vs
 Q-learning Adaptive
 ```
 
-Use telemetry-derived metrics and report experimental conditions clearly.
+Thí nghiệm phải ghi rõ môi trường, scenario, tham số, số lần chạy và metric.

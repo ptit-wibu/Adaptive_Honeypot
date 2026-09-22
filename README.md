@@ -1,39 +1,47 @@
 # Adaptive Honeypot
 
-Behavior-aware Adaptive Honeypot for tracking attackers independently, inferring attack stages, and dynamically selecting deception responses.
+Hệ thống Honeypot thích nghi dựa trên hành vi, có khả năng theo dõi từng attacker độc lập, suy luận giai đoạn tấn công và thay đổi phản hồi deception theo trạng thái quan sát được.
 
-## 1. Project Goal
+## 1. Mục tiêu dự án
 
-The project implements a lightweight adaptive honeypot whose response strategy changes according to the observed behavior and inferred attack stage of each attacker.
+Đồ án xây dựng một Honeypot thích nghi có khả năng thay đổi chiến lược phản hồi dựa trên hành vi và giai đoạn tấn công được suy luận của từng attacker.
 
-The core pipeline is:
+### Luồng xử lý chính
 
 ```text
-Attacker
-   ↓
+ATTACKER
+   │
+   ▼
 Network Layer
-   ↓
+   │
+   ▼
 Detection
-   ↓
+   │
+   ▼
 Attacker Tracker
-   ↓
+   │
+   ▼
 Attacker State
-   ↓
+   │
+   ▼
 Attack Stage
-   ↓
+   │
+   ▼
 Adaptive Policy
-   ↓
+   │
+   ▼
 Deception Action
-   ↓
+   │
+   ▼
 Deception Engine
-   ↓
-Response
-   ↓
-Attacker
-   └──────── feedback ───────→
+   │
+   ▼
+RESPONSE
+   │
+   └──────── feedback ───────►
 ```
 
-Telemetry is cross-cutting:
+Telemetry là thành phần xuyên suốt:
 
 ```text
 Network ───────┐
@@ -43,13 +51,17 @@ Deception ─────┤
 Response ──────┘
 ```
 
-## 2. Main Contribution
+Telemetry không phải là một bước mới trong flow chính mà có nhiệm vụ quan sát và ghi nhận hoạt động.
 
-The main research contribution is the adaptive policy layer. Instead of returning one fixed response to every attacker, the system maintains an independent state for each attacker and adapts deception according to attack stage.
+## 2. Đóng góp chính
 
-The initial adaptive mechanism is rule-based. Tabular Q-learning is implemented as a later extension and evaluation method.
+Đóng góp chính nằm ở tầng `Adaptive Policy`.
 
-## 3. Repository
+Thay vì trả về một phản hồi cố định cho mọi attacker, hệ thống duy trì một `AttackerState` riêng cho từng attacker và thay đổi deception dựa trên `Attack Stage`.
+
+Cơ chế ban đầu là Rule-based Policy. Q-learning được xây dựng như phần mở rộng để nghiên cứu và đánh giá khả năng học chính sách.
+
+## 3. Cấu trúc thư mục
 
 ```text
 Adaptive-Honeypot/
@@ -97,18 +109,18 @@ Adaptive-Honeypot/
 └── .gitignore
 ```
 
-## 4. Initial Attack Model
+## 4. Mô hình hành vi tấn công
 
-Attack behaviors:
+Các hành vi ban đầu:
 
-- `SCAN`
-- `BRUTE_FORCE`
-- `PATH_TRAVERSAL`
-- `SQL_INJECTION`
-- `COMMAND_INJECTION`
-- `POST_EXPLOITATION`
+- `SCAN` — quét
+- `BRUTE_FORCE` — dò mật khẩu
+- `PATH_TRAVERSAL` — truy cập đường dẫn bất hợp lệ
+- `SQL_INJECTION` — chèn SQL
+- `COMMAND_INJECTION` — chèn lệnh
+- `POST_EXPLOITATION` — hoạt động sau khai thác
 
-Attack stages:
+Các giai đoạn:
 
 ```text
 UNKNOWN
@@ -122,48 +134,48 @@ EXPLOITATION
 POST_EXPLOITATION
 ```
 
-The classifier is based on accumulated attacker state/history rather than a single packet.
+Giai đoạn được suy luận từ state và lịch sử của attacker, không chỉ từ một request.
 
-## 5. Initial Deception Actions
+## 5. Deception Action ban đầu
 
-- `NORMAL`
-- `SLOW_RESPONSE`
-- `MISLEADING_BANNER`
-- `VULNERABLE_SERVICE`
-- `HONEYTOKEN_DECEPTION`
+- `NORMAL` — phản hồi bình thường
+- `SLOW_RESPONSE` — phản hồi chậm
+- `MISLEADING_BANNER` — banner gây nhiễu
+- `VULNERABLE_SERVICE` — mô phỏng dịch vụ có lỗ hổng
+- `HONEYTOKEN_DECEPTION` — sử dụng honeytoken để theo dõi attacker
 
-Example mapping:
+Ví dụ:
 
-| Attack stage | Example response |
+| Attack Stage | Deception Action |
 |---|---|
-| RECONNAISSANCE | SLOW_RESPONSE |
-| INITIAL_ACCESS | MISLEADING_BANNER |
-| EXPLOITATION | VULNERABLE_SERVICE |
-| POST_EXPLOITATION | HONEYTOKEN_DECEPTION |
+| `RECONNAISSANCE` | `SLOW_RESPONSE` |
+| `INITIAL_ACCESS` | `MISLEADING_BANNER` |
+| `EXPLOITATION` | `VULNERABLE_SERVICE` |
+| `POST_EXPLOITATION` | `HONEYTOKEN_DECEPTION` |
 
-These mappings are initial experimental rules, not universal security truths.
+Đây là các luật thực nghiệm ban đầu của đồ án.
 
-## 6. Attacker Identity
+## 6. Định danh attacker
 
-For the MVP:
+Trong MVP:
 
 ```text
 attacker_id = source IP
 ```
 
-Each attacker owns an independent `AttackerState`. Multiple attackers can therefore interact concurrently without sharing stage or behavior counters.
+Mỗi attacker có một `AttackerState` riêng. Việc xác định danh tính nâng cao trong NAT/shared-IP nằm ngoài MVP.
 
-NAT/shared-IP identity resolution is outside the MVP.
+## 7. Q-learning
 
-## 7. Q-learning Extension
-
-Q-learning lives inside the Adaptive Policy layer:
+Q-learning nằm bên trong `Adaptive Policy`:
 
 ```text
 Attack Stage
      ↓
 Adaptive Policy
+     │
      ├── Rule-based Policy
+     │
      └── Q-learning Policy
              ↓
       Deception Action
@@ -177,45 +189,43 @@ Adaptive Policy
        Q-table update
 ```
 
-The Q-table is shared across attackers, while attacker state remains independent.
+Q-table được chia sẻ giữa các attacker, trong khi `AttackerState` vẫn độc lập.
 
-The implementation uses tabular Q-learning; no neural network is required.
+Sử dụng Tabular Q-learning; không cần Neural Network, PyTorch hoặc TensorFlow cho phiên bản ban đầu.
 
 ## 8. MVP
 
-The MVP must:
+MVP phải:
 
-1. Receive network interactions.
-2. Detect a small set of behaviors.
-3. Track multiple attackers independently.
-4. Infer attack stage.
-5. Select adaptive deception.
-6. Execute deception.
-7. Collect and store telemetry.
-8. Demonstrate different responses for different attacker states.
+1. Nhận network interaction.
+2. Phát hiện một tập nhỏ hành vi.
+3. Theo dõi nhiều attacker độc lập.
+4. Suy luận Attack Stage.
+5. Chọn deception thích nghi.
+6. Thực thi deception.
+7. Thu thập và lưu telemetry.
+8. Chứng minh các attacker khác nhau nhận được phản hồi khác nhau.
 
-The system should be end-to-end functional before Q-learning is added.
+Pipeline end-to-end phải ổn định trước khi tích hợp Q-learning.
 
-## 9. Evaluation
+## 9. Đánh giá
 
-The planned comparison is:
+Kế hoạch đánh giá:
 
 ```text
-Static baseline
+Static Baseline
       vs
 Rule-based Adaptive
       vs
 Q-learning Adaptive
 ```
 
-Measurements may include interaction duration, number of subsequent interactions, behavior diversity, stage progression, deception/honeytoken interactions, and resource overhead.
+Metric có thể gồm thời gian tương tác, số interaction tiếp theo, độ đa dạng hành vi, tiến triển stage, số lần tương tác honeytoken, độ trễ phản hồi và chi phí tài nguyên.
 
-## 10. Development Principle
-
-Priority:
+## 10. Nguyên tắc phát triển
 
 ```text
 MVP Core > Telemetry/Evaluation > Q-learning
 ```
 
-Do not sacrifice the stable end-to-end adaptive pipeline to complete reinforcement learning.
+Không hy sinh pipeline adaptive end-to-end ổn định chỉ để hoàn thành Q-learning.

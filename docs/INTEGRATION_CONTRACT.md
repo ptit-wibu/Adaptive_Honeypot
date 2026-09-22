@@ -1,71 +1,45 @@
-# Integration Contracts
-
-This document defines the data contracts between modules.
+# Contract tích hợp giữa các module
 
 ## 1. Network → Detection
 
-Input:
-
 ```text
-NetworkEvent
+NetworkEvent → DetectionResult
 ```
 
-Output:
-
-```text
-DetectionResult
-```
-
-The detector must preserve:
-
-```text
-attacker_id
-connection_id
-```
-
-so downstream state can be updated correctly.
+Giữ nguyên `attacker_id` và `connection_id`.
 
 ## 2. Detection → Tracker
 
-The tracker receives a detection result and updates the `AttackerState` associated with `attacker_id`.
+Tracker nhận `DetectionResult` và cập nhật `AttackerState` theo `attacker_id`.
 
-A new attacker creates a new state.
+Attacker mới → tạo state mới.
+
+Attacker cũ → cập nhật state hiện tại.
 
 ## 3. Tracker → Stage
-
-The stage classifier receives the current `AttackerState`.
-
-Conceptually:
 
 ```text
 stage = classify_stage(state)
 ```
 
-The classifier must use accumulated information where appropriate.
+Stage classifier nên sử dụng thông tin tích lũy.
 
 ## 4. Stage → Policy
-
-Policy receives the attacker state and current stage:
 
 ```text
 action = policy.select(state, stage)
 ```
 
-The policy returns a `DeceptionAction`.
+Kết quả là `DeceptionAction`.
 
 ## 5. Policy → Deception
 
-The deception engine receives:
-
 ```text
 action + request/session context
+→ Deception Engine
 ```
 
-and executes the selected response.
-
 ## 6. Feedback → Reward
-
-After an interaction:
 
 ```text
 previous_state
@@ -78,11 +52,9 @@ interaction_outcome
 → reward
 ```
 
-The reward function is independent from action selection.
+## 7. Telemetry
 
-## 7. Telemetry Contract
-
-Every telemetry event has:
+Mỗi event:
 
 ```text
 timestamp
@@ -92,7 +64,7 @@ connection_id
 data
 ```
 
-Event types:
+Event type:
 
 ```text
 NETWORK
@@ -101,9 +73,9 @@ ADAPTIVE
 RESPONSE
 ```
 
-## 8. Event Examples
+## 8. Ví dụ
 
-Network:
+### NETWORK
 
 ```json
 {
@@ -119,7 +91,7 @@ Network:
 }
 ```
 
-Detection:
+### DETECTION
 
 ```json
 {
@@ -134,7 +106,7 @@ Detection:
 }
 ```
 
-Adaptive:
+### ADAPTIVE
 
 ```json
 {
@@ -149,7 +121,7 @@ Adaptive:
 }
 ```
 
-Response:
+### RESPONSE
 
 ```json
 {

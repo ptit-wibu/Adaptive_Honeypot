@@ -1,12 +1,12 @@
-# Telemetry Design
+# Thiết kế Telemetry
 
-## 1. Purpose
+## 1. Mục đích
 
-Telemetry provides observability for debugging, experiments, and evaluation.
+Telemetry phục vụ quan sát, debug, thí nghiệm, đánh giá và tái dựng interaction.
 
-It is not an additional decision-making stage in the main flow.
+Nó không phải node mới trong flow chính.
 
-## 2. Event Envelope
+## 2. Event chung
 
 ```text
 timestamp
@@ -16,12 +16,9 @@ connection_id
 data
 ```
 
-## 3. Event Types
+## 3. Event type
 
 ### NETWORK
-Captures normalized network information.
-
-Recommended data:
 
 ```text
 source_port
@@ -31,7 +28,7 @@ payload_length
 payload_preview
 ```
 
-Payload previews must be bounded.
+Payload preview phải có giới hạn.
 
 ### DETECTION
 
@@ -58,9 +55,7 @@ response_length
 delay_ms
 ```
 
-## 4. Correlation
-
-Example:
+## 4. Liên kết event
 
 ```text
 c001
@@ -70,33 +65,29 @@ c001
  └── RESPONSE
 ```
 
-Events sharing an `attacker_id` represent accumulated activity from one attacker identity.
+Event cùng `attacker_id` thể hiện hoạt động tích lũy của một attacker.
 
 ## 5. Storage
-
-Initial storage:
 
 ```text
 SQLite
 ```
 
-A simple event-oriented schema is sufficient for the MVP.
+Mô hình event-oriented đơn giản là đủ cho MVP.
 
-## 6. Reliability
+## 6. Độ tin cậy
 
-Telemetry should be best-effort where possible.
+Telemetry nên hoạt động theo hướng best-effort. Lỗi database/logging không nên làm hỏng state hoặc adaptive decision nếu có thể cách ly.
 
-A database or logging failure should not unnecessarily invalidate attacker state or adaptive decisions.
+## 7. Phục vụ đánh giá
 
-## 7. Evaluation Use
+Có thể tính:
 
-Telemetry can support:
-
-- interaction duration
-- interaction count
-- behavior diversity
-- stage progression
-- honeytoken interactions
-- response latency
-- policy/action frequency
-- resource overhead
+- thời gian tương tác;
+- số interaction;
+- độ đa dạng hành vi;
+- tiến triển Attack Stage;
+- số lần tương tác honeytoken;
+- response latency;
+- tần suất action;
+- resource overhead.
