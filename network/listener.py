@@ -18,12 +18,8 @@ class NetworkListener:
 
         self.detection_thread = None
         self.client_sockets = [] # connection socket đang được xử lý
-        self.connection_threads = []  #worker đang chạy
+        self.worker_threads = []  #worker đang chạy
         self.thread_lock = threading.Lock()  # Lock để bảo vệ truy cập vào connection_threads
-        #Mỗi socket là một port mà listener đang lắng nghe. 
-        #Khi listener được khởi động, nó sẽ tạo một socket cho mỗi port trong service_ports và ghost_ports, 
-        #và thêm chúng vào danh sách self.sockets. 
-        #Khi listener dừng lại, nó sẽ đóng tất cả các socket trong danh sách này.
 
     def _handle_connection(self, client_socket, addr, connection_id):
         try:
@@ -49,8 +45,8 @@ class NetworkListener:
             client_socket.close()
             current_thread = threading.current_thread()
             with self.thread_lock:
-                if current_thread in self.connection_threads:
-                    self.connection_threads.remove(current_thread)
+                if current_thread in self.worker_threads:
+                    self.worker_threads.remove(current_thread)
                 if client_socket in self.client_sockets:
                     self.client_sockets.remove(client_socket)
             print(f"Closed connection {connection_id} from {addr}")
@@ -83,11 +79,13 @@ class NetworkListener:
             try:
                 sock = socket.socket(
                     socket.AF_INET,
-                    socket.SOCK_STREAM)
+                    socket.SOCK_STREAM
+                )
                     
                 sock.setsockopt(socket.SOL_SOCKET,
-                                socket.SO_REUSEADDR,
-                                1)
+                    socket.SO_REUSEADDR,
+                    1
+                )
                     
                 sock.bind((self.host, port))
                 sock.listen(5)
@@ -104,44 +102,44 @@ class NetworkListener:
                     pass
                 continue
 
-            if not self.sockets:
-                print("No sockets to listen on. Exiting.")
-                return
+        if not self.sockets:
+            print("No sockets to listen on. Exiting.")
+            return
             
-            self.is_listening = True
+        self.is_listening = True
 
-            self.detection_thread = threading.Thread(
-                target=self._detection_worker, 
-                name="DetectionWorker",
-                daemon=False) #detection thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
+        self.detection_thread = threading.Thread(
+            target=self._detection_worker, 
+            name="DetectionWorker",
+            daemon=False) #detection thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
                 #daemon thread có thể bị dừng đột ngột khi chương trình kết thúc, khiến resource/work chưa được giải phóng hoàn toàn
-            self.detection_thread.start()
-            print("Detection worker started.")
+        self.detection_thread.start()
+        print("Detection worker started.")
 
-            while self.is_listening:
-                readable, _, _ = select.select(self.sockets, [], [], 0.5) #sử dụng select để kiểm tra các socket có sẵn để đọc, với timeout 0.5 giây
-                for sock in readable:
-                    if not self.is_listening:
-                        break
-                    try:
-                        client_socket, addr = sock.accept()
-                        self.connection_counter += 1
-                        connection_id = f"conn_{self.connection_counter}"
-                        port = sock.getsockname()[1]
-                        worker_thread = threading.Thread(
-                            target=self._handle_connection, 
-                            args=(client_socket, addr, connection_id),
-                            daemon = False, #worker thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
-                        )
-                        with self.thread_lock:
-                            self.connection_threads.append(worker_thread)
-                            self.client_sockets.append(client_socket)
-                        worker_thread.start()
-                        print(f"Connection from {addr} on port {port} (ID: {connection_id})")
+        while self.is_listening:
+            readable, _, _ = select.select(self.sockets, [], [], 0.5) #sử dụng select để kiểm tra các socket có sẵn để đọc, với timeout 0.5 giây
+            for sock in readable:
+                if not self.is_listening:
+                    break
+                try:
+                    client_socket, addr = sock.accept()
+                    self.connection_counter += 1
+                    connection_id = f"conn_{self.connection_counter}"
+                    port = sock.getsockname()[1]
+                    worker_thread = threading.Thread(
+                        target=self._handle_connection, 
+                        args=(client_socket, addr, connection_id),
+                        daemon = False, #worker thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
+                    )
+                    with self.thread_lock:
+                        self.worker_threads.append(worker_thread)
+                        self.client_sockets.append(client_socket)
+                    worker_thread.start()
+                    print(f"Connection from {addr} on port {port} (ID: {connection_id})")
                         #client_socket.close()
-                    except Exception as e:
-                        print(f"Error accepting connection on port {port}: {e}")
-                        continue
+                except Exception as e:
+                    print(f"Error accepting connection on port {port}: {e}")
+                    continue
 
 
     def stop(self):
@@ -165,16 +163,16 @@ class NetworkListener:
                 print(f"Error closing client socket: {e}")  
 
         with self.thread_lock:
-            connection_threads = list(self.connection_threads)
-        for thread in connection_threads:
+            worker_threads = list(self.worker_threads)
+        for thread in worker_threads:
             if thread.is_alive():
-                thread.join()  # Chờ tất cả các connection threads kết thúc
-            #self.connection_threads.clear()
+                thread.join()  # Chờ tất cả các worker threads kết thúc
+            #self.worker_threads.clear()
 
         if self.detection_thread and self.detection_thread.is_alive():
             self.detection_thread.join() #Thread gọi stop() sẽ đứng chờ cho đến khi detection_thread thực sự kết thúc
 
         with self.thread_lock:
-            self.connection_threads.clear()
+            self.worker_threads.clear()
             self.client_sockets.clear()
         self.detection_thread = None
