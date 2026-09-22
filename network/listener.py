@@ -158,9 +158,14 @@ class NetworkListener:
             client_sockets = list(self.client_sockets)
         for client_socket in client_sockets:
             try:
+                client_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass 
+
+            try:
                 client_socket.close()
-            except Exception as e:
-                print(f"Error closing client socket: {e}")  
+            except OSError:
+                pass  
 
         with self.thread_lock:
             worker_threads = list(self.worker_threads)
