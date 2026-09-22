@@ -126,7 +126,7 @@ Lưu telemetry. SQLite là storage ban đầu.
 ### `config/settings.py`
 Quản lý port, timeout, payload limit, detection, deception và Q-learning parameters.
 
-## 3. Hướng phụ thuộc
+## 3. Flow
 
 ```text
 app
@@ -171,6 +171,6 @@ connection_id = định danh session
 
 Một attacker có thể có nhiều connection.
 
-## 6. Cách ly lỗi
+## 6. Cô lập lỗi
 
-Lỗi telemetry/storage không nên làm hỏng state tracking hoặc adaptive decision nếu có thể cách ly. Payload mạng phải có giới hạn kích thước.
+Lỗi telemetry/storage không nên làm hỏng state tracking hoặc adaptive decision nếu có thể cô lập. Payload mạng phải có giới hạn kích thước.
