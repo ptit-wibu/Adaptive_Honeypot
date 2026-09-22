@@ -61,16 +61,21 @@ class NetworkListener:
             try:
                 event = self.event_queue.get(timeout=1)
                 #self._detect_event(event)
-                print(f"Processing event: {event}")
-                self.event_queue.task_done()
+                #print(f"Processing event: {event}")
+                #self.event_queue.task_done()
             except queue.Empty:
-                if self.event_queue.empty():
-                    if not self.is_listening:
-                        break
+                #if self.event_queue.empty():
+                if not self.is_listening:
+                    break
                 continue
+
+            try:
+                #self._detect_event(event)
+                print(f"Processing event: {event}")
             except Exception as e:
                 print(f"Error processing event: {e}")
-                continue
+            finally:
+                self.event_queue.task_done()
 
     def start(self):
         all_ports = self.service_ports + list(self.ghost_ports)
