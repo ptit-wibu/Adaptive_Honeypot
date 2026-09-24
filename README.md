@@ -113,12 +113,13 @@ Adaptive-Honeypot/
 
 Các hành vi ban đầu:
 
-- `SCAN` — quét
+- `PORT_SCAN` — quét cổng
 - `BRUTE_FORCE` — dò mật khẩu
+- `FLOOD_ATTACK` — tấn công ngập lụt
 - `PATH_TRAVERSAL` — truy cập đường dẫn bất hợp lệ
 - `SQL_INJECTION` — chèn SQL
 - `COMMAND_INJECTION` — chèn lệnh
-- `POST_EXPLOITATION` — hoạt động sau khai thác
+- `XSS_ATTACK` — tấn công XSS
 
 Các giai đoạn:
 

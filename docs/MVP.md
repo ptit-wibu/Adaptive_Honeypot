@@ -15,12 +15,14 @@ Chứng minh Honeypot có thể quan sát hành vi attacker và thay đổi dece
 ### Detection
 
 ```text
-SCAN
+PORT_SCAN
+FLOOD_ATTACK
 BRUTE_FORCE
 PATH_TRAVERSAL
 SQL_INJECTION
 COMMAND_INJECTION
-POST_EXPLOITATION
+XSS_ATTACK
+...
 ```
 
 ### Attacker Tracking
