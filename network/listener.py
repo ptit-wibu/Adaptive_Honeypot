@@ -10,7 +10,15 @@ class NetworkListener:
     def __init__(self):
         self.host = "0.0.0.0"
         self.service_ports = [21, 22, 80, 443]
-        self.ghost_ports = set([1433, 1521, 3306, 5432, 6379, 27017]) | set(random.sample(range(1024, 65536), 10))
+        #self.ghost_ports = set([1433, 1521, 3306, 5432, 6379, 27017]) | set(random.sample(range(1024, 65536), 10))
+        
+        self.database_ghost_ports = [1433, 1521, 3306, 5432, 6379, 27017]
+        self.infrastructure_ghost_ports = [445, 3389, 5900, 9200, 11211]
+        selected_database_ports = set(random.sample(self.database_ghost_ports, 2))
+        selected_infrastructure_ports = set(random.sample(self.infrastructure_ghost_ports, 2))
+        random_ghost_ports = set(random.sample(range(1024, 65536), 10))
+        self.ghost_ports = selected_database_ports | selected_infrastructure_ports | random_ghost_ports
+
         self.connection_counter = 0
         self.is_listening = False
         self.server_sockets = []
@@ -126,11 +134,25 @@ class NetworkListener:
                     self.connection_counter += 1
                     connection_id = f"conn_{self.connection_counter}"
                     port = sock.getsockname()[1]
+
+                    connection_event = NetworkEvent(
+                        timestamp = datetime.datetime.now(datetime.timezone.utc),
+                        source_ip = addr[0],
+                        source_port = addr[1],
+                        destination_port = port,
+                        protocol = "TCP",
+                        payload = b'',
+                        connection_id = connection_id
+                    )
+                    self.event_queue.put(connection_event)
+                    #print(f"Accepted connection from {addr} on port {port} (ID: {connection_id})")
+
                     worker_thread = threading.Thread(
                         target=self._handle_connection, 
                         args=(client_socket, addr, connection_id),
                         daemon = False, #worker thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
                     )
+
                     with self.thread_lock:
                         self.worker_threads.append(worker_thread)
                         self.client_sockets.append(client_socket)
