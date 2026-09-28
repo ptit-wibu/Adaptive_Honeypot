@@ -120,7 +120,7 @@ Các hành vi ban đầu:
 - `SQL_INJECTION` — chèn SQL
 - `COMMAND_INJECTION` — chèn lệnh
 - `XSS_ATTACK` — tấn công XSS
-   etc...
+-  etc...
 
 Các giai đoạn:
 
