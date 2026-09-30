@@ -44,9 +44,8 @@ class BaseRule(ABC):
 
 
 class PortScanRule(BaseRule):
-    def __init__(self, sequence_threshold: int = 5, unique_port_threshold: int = 15, time_window: int = 120):
-        self.sequence_threshold = sequence_threshold
-        self.unique_port_threshold = unique_port_threshold
+    def __init__(self, threshold: int = 5, time_window: int = 120):
+        self.threshold = threshold
         self.time_window = time_window
 
     def evaluate(
@@ -64,7 +63,7 @@ class PortScanRule(BaseRule):
         if len(sorted_ports) == 0:
             return None 
 
-        if len(set(sorted_ports)) >= self.unique_port_threshold:
+        if len(set(sorted_ports)) >= 15:
             return DetectionEvidence(
                 rule_name="PORT_SCAN",
                 severity=RuleSeverity.HIGH,
@@ -74,8 +73,7 @@ class PortScanRule(BaseRule):
                 details={
                     "detected_ports": sorted_ports,
                     "time_window": self.time_window,
-                    "sequence_threshold": self.sequence_threshold,
-                    "unique_port_threshold": self.unique_port_threshold
+                    "threshold": self.threshold
                 }
             )
 
@@ -90,7 +88,7 @@ class PortScanRule(BaseRule):
             else:
                 sequence_count = 1
 
-            if sequence_count >= self.sequence_threshold:
+            if sequence_count >= self.threshold:
                 return DetectionEvidence(
                     rule_name="PORT_SCAN",
                     severity=RuleSeverity.HIGH,
@@ -100,8 +98,7 @@ class PortScanRule(BaseRule):
                     details={
                         "detected_ports": sorted_ports,
                         "time_window": self.time_window,
-                        "sequence_threshold": self.sequence_threshold,
-                        "unique_port_threshold": self.unique_port_threshold
+                        "threshold": self.threshold
                     }
                 )
 
