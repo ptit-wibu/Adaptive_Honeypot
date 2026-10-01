@@ -1,7 +1,9 @@
+import re
 from typing import Any, Dict, List, Optional
 from collections import abc, deque
 from dataclasses import dataclass, field
 import datetime
+import codecs
 from abc import ABC, abstractmethod
 from enum import Enum
 from network.events import NetworkEvent
@@ -105,3 +107,296 @@ class PortScanRule(BaseRule):
                 )
 
             previous_port = port
+
+class FloodAttackRule(BaseRule):
+    def __init__(self, connection_threshold: int = 15, time_window: float = 1.8):
+        self.connection_threshold = connection_threshold
+        self.time_window = time_window
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        current_time = event.timestamp
+        recent_connections = [timestamp for timestamp, connection_id in history.connection_events
+        if (current_time - timestamp).total_seconds() <= self.time_window]
+
+        if len(recent_connections) >= self.connection_threshold:
+            return DetectionEvidence(
+                rule_name="FLOOD_ATTACK",
+                severity=RuleSeverity.HIGH,
+                source_ip=event.source_ip,
+                timestamp=current_time,
+                connection_id=event.connection_id,
+                details={
+                    "connection_count": len(recent_connections),
+                    "time_window": self.time_window,
+                    "connection_threshold": self.connection_threshold
+                }
+            )
+        return None
+
+class BruteForceRule(BaseRule):
+    def __init__(self, attempt_threshold: int = 6, time_window: float = 45.0):
+        self.attempt_threshold = attempt_threshold
+        self.time_window = time_window
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        authentication_ports = [21,22]
+        current_time = event.timestamp
+        recent_attempts = [(timestamp, port) for timestamp, port in history.port_events
+        if (current_time - timestamp).total_seconds() <= self.time_window and port in authentication_ports]
+
+        if len(recent_attempts) >= self.attempt_threshold:
+            return DetectionEvidence(
+                rule_name="BRUTE_FORCE",
+                severity=RuleSeverity.HIGH,
+                source_ip=event.source_ip,
+                timestamp=current_time,
+                connection_id=event.connection_id,
+                details={
+                    "attempt_count": len(recent_attempts),
+                    "time_window": self.time_window,
+                    "attempt_threshold": self.attempt_threshold
+                }
+            )
+
+        return None
+
+class SQLInjectionRule(BaseRule):
+    def __init__(self, sql_patterns: List[str] = None):
+        if sql_patterns is None:
+            sql_patterns = [
+                r"UNION\s+(?:ALL\s+)?SELECT",
+                r"OR\s+1\s*=\s*1",
+                r"AND\s+1\s*=\s*0",
+               # r"'\s*OR\s*'[a-zA-Z0-9]+'\s*=\s*'[a-zA-Z0-9]+",
+                r"WAITFOR\s+DELAY\s+'[0-9:]+'",
+                r"pg_sleep\([0-9]+\)",
+                r"SLEEP\([0-9]+\)",
+                #r"EXEC(?:\s|\+)+(?:s|x)p_execute",
+            ]
+        self.sql_patterns = sql_patterns
+        self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in sql_patterns]
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        
+        payload = event.payload.decode('utf-8', errors = 'ignore') 
+        detected_patterns = []
+        detected_samples = []
+        for regex in self.regex_patterns:
+            for match in regex.finditer(payload):
+                detected_samples.append(match.group(0)) #match thực tế
+                detected_patterns.append(regex.pattern) #match regex
+
+        if detected_patterns and detected_samples:
+            return DetectionEvidence(
+                rule_name="SQL_INJECTION",
+                severity=RuleSeverity.CRITICAL,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_patterns": detected_patterns,
+                    "detected_samples": detected_samples,
+                    "destination_port": event.destination_port,
+                    "payload": payload
+                }
+            )
+        return None
+
+class XSSAttackRule(BaseRule):
+    def __init__(self, xss_patterns: List[str] = None):
+        if xss_patterns is None:
+            xss_patterns = [
+                r"<\s*script\b",
+                #r"<script[^>]*>.*?</script[^>]*>",
+                #r"<[^>]+(?:onmous|onkey|onload|onerror|onfocus|onblur|onclick|onchange)\s*=",
+                r"\bon(?:error|load|click|mouseover|focus|submit|blur|change|input)\s*=",
+                #r"javascript:(?:alert|confirm|prompt|eval|setTimeout|setInterval)\(",
+                r"javascript\s*:",
+                r"<svg[^>]+onload",
+                r"data:text/html;base64,",
+            ]
+        self.xss_patterns = xss_patterns
+        self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in xss_patterns]
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        payload = event.payload.decode('utf-8', errors = 'ignore')
+        detected_patterns = []
+        detected_samples = []
+        for regex in self.regex_patterns:
+            for match in regex.finditer(payload):
+                detected_samples.append(match.group(0)) #match thực tế
+                detected_patterns.append(regex.pattern) #match regex
+
+        if detected_patterns and detected_samples:
+            return DetectionEvidence(
+                rule_name="XSS_ATTACK",
+                severity=RuleSeverity.CRITICAL,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_patterns": detected_patterns,
+                    "detected_samples": detected_samples,
+                    "destination_port": event.destination_port,
+                    "payload": payload
+                }
+            )
+        return None
+
+class PathTraversalRule(BaseRule):
+    def __init__(self, traversal_patterns: List[str] = None):
+        if traversal_patterns is None:
+            traversal_patterns = [
+                r"\.\./",
+                r"\.\.\\",
+                r"%2e%2e%2f",
+                r"%2e%2e%5c",
+                r"%252e%252e%252f",
+                r"%252e%252e%255c",
+                r"/etc/(?:passwd|shadow|hosts|issue|group)",
+                r"[A-Za-z]:[\\/](?:Windows|WinNT|WIN32)[\\/](?:System32|repair|debug|boot\.ini)",
+            ]
+        self.traversal_patterns = traversal_patterns
+        self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in traversal_patterns]
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        
+        payload = event.payload.decode('utf-8', errors = 'ignore')
+        detected_patterns = []
+        detected_samples = []
+        for regex in self.regex_patterns:
+            for match in regex.finditer(payload):
+                detected_samples.append(match.group(0))
+                detected_patterns.append(regex.pattern)
+
+        if detected_patterns and detected_samples:
+            return DetectionEvidence(
+                rule_name="PATH_TRAVERSAL",
+                severity=RuleSeverity.HIGH,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_patterns": detected_patterns,
+                    "detected_samples": detected_samples,
+                    "destination_port": event.destination_port,
+                    "payload": payload
+                }
+            )
+        return None
+
+
+class CommandInjectionRule(BaseRule):
+    def __init__(self, command_patterns: List[str] = None):
+        if command_patterns is None:
+            command_patterns = [
+                r"(?:;|\|\||&&|\||&)\s*[A-Za-z0-9_.-]+", #command chaining
+                r"\$\([^)]{1,}\)", #command substitution
+                r"`[^`]{1,}`", #command substitution 
+                r"\s*(?:>>|>|<)\s*[A-Za-z0-9_./\\-]+", #redirection
+                r"%3b\s*[A-Za-z0-9_.-]+", #encoded command chaining
+                #r"\b(?:cat|id|whoami|uname|pwd|ls|find|grep|awk|sed|curl|wget)\b",
+                #r"\b(?:cmd|powershell|whoami|ipconfig|systeminfo|tasklist)\b"
+            ]
+
+        self.command_patterns = command_patterns
+        self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in command_patterns]
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+
+        payload = event.payload.decode('utf-8', errors = 'ignore')
+        detected_patterns = []
+        detected_samples = []
+        for regex in self.regex_patterns:
+            for match in regex.finditer(payload):
+                detected_samples.append(match.group(0))
+                detected_patterns.append(regex.pattern)
+
+        if detected_patterns and detected_samples:
+            return DetectionEvidence(
+                rule_name="COMMAND_INJECTION",
+                severity=RuleSeverity.CRITICAL,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_patterns": detected_patterns,
+                    "detected_samples": detected_samples,
+                    "destination_port": event.destination_port,
+                    "payload": payload
+                }
+            )
+        return None
+
+class AttackToolFingerprintRule(BaseRule):
+    def __init__(self, tool_patterns: List[str] = None):
+        if tool_patterns is None:
+            tool_patterns = [
+                r"nmap",
+                r"masscan",
+                r"sqlmap",
+                r"hydra",
+                r"nikto",
+                r"dirbuster",
+                r"metasploit",
+                r"burpsuite",
+                r"nuclei",
+                r"dirsearch",
+                r"ffuf"
+            ]
+        self.tool_patterns = tool_patterns
+        self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in tool_patterns]
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+
+        payload = event.payload.decode('utf-8', errors = 'ignore')
+        detected_patterns = []
+        detected_samples = []
+        for regex in self.regex_patterns:
+            for match in regex.finditer(payload):
+                detected_samples.append(match.group(0))
+                detected_patterns.append(regex.pattern)
+
+        if detected_patterns and detected_samples:
+            return DetectionEvidence(
+                rule_name="ATTACK_TOOL_FINGERPRINT",
+                severity=RuleSeverity.MEDIUM,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_tool": detected_patterns,
+                    "detected_samples": detected_samples,
+                    "destination_port": event.destination_port,
+                    "payload": payload
+                }
+            )
+        return None
