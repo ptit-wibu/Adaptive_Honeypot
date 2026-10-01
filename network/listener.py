@@ -4,7 +4,7 @@ import random
 import socket
 import select
 import threading
-from events import NetworkEvent
+from network.events import NetworkEvent
 
 class NetworkListener:
     def __init__(self):
