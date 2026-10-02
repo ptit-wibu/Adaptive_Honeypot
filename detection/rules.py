@@ -1,5 +1,5 @@
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from collections import abc, deque
 from dataclasses import dataclass, field
 import datetime
@@ -362,6 +362,7 @@ class AttackToolFingerprintRule(BaseRule):
                 r"hydra",
                 r"nikto",
                 r"dirbuster",
+                r"gobuster",
                 r"metasploit",
                 r"burpsuite",
                 r"nuclei",
@@ -393,10 +394,87 @@ class AttackToolFingerprintRule(BaseRule):
                 timestamp=event.timestamp,
                 connection_id=event.connection_id,
                 details={
-                    "detected_tool": detected_patterns,
+                    "detected_tools": detected_patterns,
                     "detected_samples": detected_samples,
                     "destination_port": event.destination_port,
                     "payload": payload
                 }
             )
         return None
+
+class GhostPortRule(BaseRule):
+    def __init__(self, ghost_ports: Set[int] = None):
+        if ghost_ports is None:
+            ghost_ports = {1433, 1521, 3306, 5432, 6379, 27017, 445, 3389, 5900, 9200, 11211}
+        self.ghost_ports = ghost_ports
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        if event.destination_port in self.ghost_ports:
+            return DetectionEvidence(
+                rule_name="GHOST_PORT_ACCESS",
+                severity=RuleSeverity.HIGH,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "destination_port": event.destination_port,
+                    "ghost_ports": True,
+                    "payload": event.payload.decode('utf-8', errors='ignore')
+                }
+            )
+        return None
+
+class BenignBotCrawlerRule(BaseRule):
+    def __init__(self, benign_bot_patterns: List[str] = None):
+        if benign_bot_patterns is None:
+            benign_bot_patterns = [
+                r"googlebot",
+                r"bingbot",
+                r"yandexbot",
+                r"baiduspider",
+                r"duckduckbot",
+                r"slackbot",
+                r"twitterbot",
+                r"facebookexternalhit",
+                r"applebot",
+                r"linkedinbot",
+                r"pinterestbot",
+                r"discordbot",
+                r"telegrapbot",
+                r"uptimerobot"
+            ]
+        self.benign_bot_patterns = benign_bot_patterns
+        self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in benign_bot_patterns]
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        payload = event.payload.decode('utf-8', errors='ignore')
+        detected_patterns = []
+        detected_samples = []
+        for regex in self.regex_patterns:
+            for match in regex.finditer(payload):
+                detected_samples.append(match.group(0))
+                detected_patterns.append(regex.pattern)
+        if detected_patterns and detected_samples:
+            return DetectionEvidence(
+                rule_name="BENIGN_BOT_CRAWLER",
+                severity=RuleSeverity.LOW,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_bots": detected_patterns,
+                    "detected_samples": detected_samples,
+                    "destination_port": event.destination_port,
+                    "payload": payload
+                }
+            )
+        return None
+
