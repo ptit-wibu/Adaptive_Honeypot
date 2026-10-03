@@ -67,3 +67,20 @@ class RuleEngine:
         if event.payload == b"":
             history.port_events.append((event.timestamp, event.destination_port))
             history.connection_events.append((event.timestamp, event.connection_id))
+
+
+    def process_event(
+        self,
+        event: NetworkEvent
+    ) -> list[DetectionEvidence]:
+
+        history = self._get_history(event.source_ip)
+        self._update_history(event, history)
+
+        evidences: list[DetectionEvidence] = []
+        for rule in self.rules:
+            evidence = rule.evaluate(event, history)
+            if evidence is not None:
+                evidences.append(evidence)
+
+        return evidences
