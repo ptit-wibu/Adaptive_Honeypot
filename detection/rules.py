@@ -444,7 +444,7 @@ class BenignBotCrawlerRule(BaseRule):
                 r"linkedinbot",
                 r"pinterestbot",
                 r"discordbot",
-                r"telegrapbot",
+                r"telegrambot",
                 r"uptimerobot"
             ]
         self.benign_bot_patterns = benign_bot_patterns
@@ -478,3 +478,49 @@ class BenignBotCrawlerRule(BaseRule):
             )
         return None
 
+class PayloadAnomalyRule(BaseRule):
+    def __init__(self, max_payload_size: int = 8192, non_printable_threshold: float = 0.30, null_byte_threshold: int = 4, detected_anomalies: List[str] = None):
+        self.max_payload_size = max_payload_size
+        self.non_printable_threshold = non_printable_threshold
+        self.null_byte_threshold = null_byte_threshold
+
+        if detected_anomalies is None:
+            detected_anomalies = ["PAYLOAD_OVERSIZE", "NON_PRINTABLE_RATIO_EXCEEDED", "NULL_BYTE_EXCEEDED"]
+        self.detected_anomalies = detected_anomalies
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory
+    ) -> DetectionEvidence | None:
+        
+        payload = event.payload
+        non_printable_chars = sum(1 for c in payload if c not in range(32, 127) and c not in (9, 10, 13)) 
+        non_printable_ratio = non_printable_chars / len(payload) if payload else 0
+        null_byte_count = payload.count(b'\x00')
+        
+        if len(payload) >= self.max_payload_size or non_printable_ratio >= self.non_printable_threshold or null_byte_count >= self.null_byte_threshold:
+            return DetectionEvidence(
+                rule_name="PAYLOAD_ANOMALY",
+                severity=RuleSeverity.MEDIUM,
+                source_ip=event.source_ip,
+                timestamp=event.timestamp,
+                connection_id=event.connection_id,
+                details={
+                    "detected_anomalies": [anomaly for anomaly in self.detected_anomalies if (
+                        (anomaly == "PAYLOAD_OVERSIZE" and len(payload) >= self.max_payload_size) or
+                        (anomaly == "NON_PRINTABLE_RATIO_EXCEEDED" and non_printable_ratio >= self.non_printable_threshold) or
+                        (anomaly == "NULL_BYTE_EXCEEDED" and null_byte_count >= self.null_byte_threshold)
+                    )],
+                    "payload_size": len(payload),
+                    "non_printable_ratio": non_printable_ratio,
+                    "null_byte_count": null_byte_count,
+                    "max_payload_size": self.max_payload_size,
+                    "non_printable_threshold": self.non_printable_threshold,
+                    "null_byte_threshold": self.null_byte_threshold,
+                    "destination_port": event.destination_port,
+                    "payload": payload.decode('utf-8', errors='ignore')
+                }
+            )
+
+        return None
