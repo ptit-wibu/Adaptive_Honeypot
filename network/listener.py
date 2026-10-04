@@ -47,6 +47,10 @@ class NetworkListener:
                     )
                     self.event_queue.put(event)
                     print(f"Received data from {addr}: {data} (ID: {connection_id})")
+        #chặn ngắt kết nối đột ngột từ client, tránh crash chương trình
+        except (ConnectionResetError, ConnectionAbortedError):
+            pass        
+        
         except Exception as e:
             print(f"Error handling connection {connection_id} from {addr}: {e}")
         finally:
