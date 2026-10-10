@@ -35,8 +35,8 @@ class StageClassifier:
         - Có tương tác honeytoken -> POST_EXPLOITATION
         - Có hành vi khai thác (exploit/injection/path traversal...) -> EXPLOITATION
         - Có hành vi dò mật khẩu (brute-force) -> INITIAL_ACCESS
-        - Có quét cổng hoặc gõ >= 3 cổng khác nhau -> RECONNAISSANCE
-        - Mặc định ban đầu -> UNKNOWN
+        - Có quét cổng, chạm ghost port, tool scanning, flood hoặc gõ >= 3 cổng khác nhau -> RECONNAISSANCE
+        - Bot lành tính hoặc mặc định ban đầu -> UNKNOWN
         """
         history = state.history
 
@@ -47,7 +47,12 @@ class StageClassifier:
             inferred = AttackStage.EXPLOITATION
         elif history.brute_force_count > 0:
             inferred = AttackStage.INITIAL_ACCESS
-        elif history.scan_count > 0 or len(history.unique_ports) >= 3:
+        elif (
+            history.scan_count > 0
+            or history.ghost_port_hits > 0
+            or history.flood_count > 0
+            or len(history.unique_ports) >= 3
+        ):
             inferred = AttackStage.RECONNAISSANCE
 
         current_rank = STAGE_HIERARCHY.get(state.current.stage, 0)

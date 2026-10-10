@@ -1,0 +1,15 @@
+# Testing & Code Quality
+pytest
+pytest-cov
+
+# Configuration & Environment
+pydantic
+python-dotenv
+
+# HTTP Client & Network Simulation
+requests
+
+# Q-Learning, Data Analysis & Evaluation Metrics
+numpy
+pandas
+matplotlib
