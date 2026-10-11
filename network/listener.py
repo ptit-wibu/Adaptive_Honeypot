@@ -4,7 +4,7 @@ import random
 import socket
 import select
 import threading
-from network.events import NetworkEvent
+from events import NetworkEvent
 
 class NetworkListener:
     def __init__(self):
@@ -46,11 +46,13 @@ class NetworkListener:
                         connection_id = connection_id
                     )
                     self.event_queue.put(event)
+                    print(f"Received data from {addr}: {data} (ID: {connection_id})")
+        #chặn ngắt kết nối đột ngột từ client, tránh crash chương trình
         except (ConnectionResetError, ConnectionAbortedError):
-            # Kẻ tấn công hoặc port scanner (Nmap) ngắt kết nối đột ngột bằng gói RST - đây là hành vi bình thường
-            pass
+            pass        
+        
         except Exception as e:
-            print(f"[Listener Warning] Connection {connection_id} from {addr}: {e}")
+            print(f"Error handling connection {connection_id} from {addr}: {e}")
         finally:
             client_socket.close()
             current_thread = threading.current_thread()
@@ -59,6 +61,7 @@ class NetworkListener:
                     self.worker_threads.remove(current_thread)
                 if client_socket in self.client_sockets:
                     self.client_sockets.remove(client_socket)
+            print(f"Closed connection {connection_id} from {addr}")
 
 
     def _detection_worker(self):
@@ -158,6 +161,8 @@ class NetworkListener:
                         self.worker_threads.append(worker_thread)
                         self.client_sockets.append(client_socket)
                     worker_thread.start()
+                    print(f"Connection from {addr} on port {port} (ID: {connection_id})")
+                        #client_socket.close()
                 except Exception as e:
                     print(f"Error accepting connection on port {port}: {e}")
                     continue
