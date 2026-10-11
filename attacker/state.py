@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from adaptive.action import DeceptionAction
 from attacker.stage import AttackStage
-from detection.detector import DetectionResult
+from aggregator import DetectionResult
 from network.events import NetworkEvent
 
 

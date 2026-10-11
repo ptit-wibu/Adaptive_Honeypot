@@ -28,7 +28,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from network.listener import NetworkListener
-from detection.detector import Detector
+from aggregator import Detector
 from detection.rules import (
     BaseRule,
     PortScanRule,

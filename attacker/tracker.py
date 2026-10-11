@@ -3,7 +3,7 @@ from typing import Dict, Optional
 
 from attacker.stage import AttackStage, StageClassifier
 from attacker.state import AttackerState
-from detection.detector import DetectionResult
+from aggregator import DetectionResult
 from network.events import NetworkEvent
 
 

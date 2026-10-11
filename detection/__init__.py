@@ -6,8 +6,7 @@ from detection.rules import (
     PortScanRule,
 )
 from detection.detector import (
-    DetectionResult,
-    Detector,
+    RuleEngine,
 )
 
 __all__ = [
@@ -16,6 +15,5 @@ __all__ = [
     "AttackerHistory",
     "BaseRule",
     "PortScanRule",
-    "DetectionResult",
-    "Detector",
+    "RuleEngine",
 ]
