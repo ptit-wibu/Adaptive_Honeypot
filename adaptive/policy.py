@@ -1,7 +1,7 @@
 from adaptive.action import AdaptiveAction
 from attacker.stage import AttackStage
 
-class RuleBasedPolicy:
+class RuleBasePolicy:
     STAGE_ACTION: dict[AttackStage, AdaptiveAction] = {
         AttackStage.UNKNOWN: AdaptiveAction.NORMAL,
         AttackStage.INITIAL_ACCESS: AdaptiveAction.MISLEADING_BANNER,

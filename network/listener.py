@@ -4,7 +4,15 @@ import random
 import socket
 import select
 import threading
-from events import NetworkEvent
+from network.events import NetworkEvent
+from typing import Optional
+from deception.engines import DeceptionInstruction
+
+from detection.detector import RuleEngine
+from attacker.tracker import AttackerTracker
+from attacker.stage import classify_stage
+from adaptive.policy import RuleBasePolicy
+from deception.engines import DeceptionEngine, DeceptionInstruction
 
 class NetworkListener:
     def __init__(self):
@@ -29,6 +37,41 @@ class NetworkListener:
         self.worker_threads = []  #worker đang chạy
         self.thread_lock = threading.Lock()  # Lock để bảo vệ truy cập vào worker_threads
 
+        self.response_queues: dict[str, queue.Queue[DeceptionInstruction]] = {}
+        self.response_queue_lock = threading.Lock()
+
+        self.rule_engine = RuleEngine(ghost_ports=self.ghost_ports)
+        self.attacker_tracker = AttackerTracker()
+        self.policy = RuleBasePolicy()
+        self.deception_engine = DeceptionEngine()
+
+    def _register_response_queue(
+        self,
+        connection_id: str,
+    ) -> queue.Queue[DeceptionInstruction]:
+        with self.response_queue_lock:
+            if connection_id in self.response_queues:
+                raise ValueError(
+                    f"Response queue already exist: {connection_id}"
+                )
+            response_queue: queue.Queue[DeceptionInstruction] = queue.Queue()
+            self.response_queues[connection_id] = response_queue
+
+            return response_queue
+
+    def _get_response_queue(
+        self, 
+        connection_id: str
+    ) -> Optional[queue.Queue[DeceptionInstruction]]:
+        with self.response_queue_lock:
+            return self.response_queues.get(connection_id)
+
+    def _unregister_response_queue(self, connection_id: str) -> None:
+        with self.response_queue_lock:
+            self.response_queues.pop(connection_id, None)
+
+
+    ## sẽ tích hợp phản hồi sau khi làm xong deception
     def _handle_connection(self, client_socket, addr, connection_id):
         try:
             while True:
@@ -61,29 +104,64 @@ class NetworkListener:
                     self.worker_threads.remove(current_thread)
                 if client_socket in self.client_sockets:
                     self.client_sockets.remove(client_socket)
+            self._unregister_response_queue(connection_id)
             print(f"Closed connection {connection_id} from {addr}")
 
 
+    
     def _detection_worker(self):
         while True:
             try:
                 event = self.event_queue.get(timeout=1)
-                #self._detect_event(event)
-                #print(f"Processing event: {event}")
-                #self.event_queue.task_done()
             except queue.Empty:
-                #if self.event_queue.empty():
                 if not self.is_listening:
                     break
                 continue
 
             try:
-                #self._detect_event(event)
-                print(f"Processing event: {event}")
+                evidences = self.rule_engine.process_event(event)
+                state = self.attacker_tracker.update_from_event(event)
+
+                for evidence in evidences:
+                    state = self.attacker_tracker.update_from_detection(
+                        evidence
+                    )
+
+                stage = classify_stage(state)
+
+                action = self.policy.select(stage)
+
+                if event.payload != b"":
+                    instruction = self.deception_engine.translate(action)
+
+                    response_queue = self._get_response_queue(
+                        event.connection_id
+                    )
+
+                    if response_queue is not None:
+                        response_queue.put(instruction)
+                    else:
+                        print(
+                            "Response queue unavailable for "
+                            f"{event.connection_id}; instruction discarded."
+                        )
+
+                print(
+                    f"Processed event: connection={event.connection_id}, "
+                    f"attacker={event.source_ip}, "
+                    f"stage={stage.name}, action={action.name}, "
+                    f"evidences={len(evidences)}"
+                )
+
             except Exception as e:
-                print(f"Error processing event: {e}")
+                print(
+                    f"Error processing event "
+                    f"{getattr(event, 'connection_id', 'unknown')}: {e}"
+                )
+
             finally:
                 self.event_queue.task_done()
+
 
     def start(self):
         all_ports = self.service_ports + list(self.ghost_ports)
@@ -137,6 +215,7 @@ class NetworkListener:
                     client_socket, addr = sock.accept()
                     self.connection_counter += 1
                     connection_id = f"conn_{self.connection_counter}"
+                    self._register_response_queue(connection_id)
                     port = sock.getsockname()[1]
 
                     connection_event = NetworkEvent(
