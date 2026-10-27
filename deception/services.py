@@ -63,7 +63,6 @@ class ServiceSimulator:
             },
         }
 
-        # Giữ response nhất quán theo attacker, service và scenario.
         self.assigned_responses: dict[
             tuple[str, str, str], bytes
         ] = {}
@@ -86,7 +85,6 @@ class ServiceSimulator:
         payload: bytes,
         evidences: Optional[list[DetectionEvidence]],
     ) -> str:
-        # Evidence từ RuleEngine là nguồn phân loại chính.
         evidence_to_scenario = {
             "SQL_INJECTION": "SQL_INJECTION",
             "XSS_ATTACK": "XSS",
@@ -100,7 +98,6 @@ class ServiceSimulator:
             if scenario is not None:
                 return scenario
 
-        # FTP cần xác định bước hội thoại theo lệnh giao thức.
         if service == "FTP":
             command = payload.strip().upper()
 
