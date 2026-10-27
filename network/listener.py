@@ -4,6 +4,7 @@ import random
 import socket
 import select
 import threading
+from detection.rules import DetectionEvidence
 from network.events import NetworkEvent
 from typing import Optional
 from deception.engines import DeceptionInstruction
@@ -13,6 +14,16 @@ from attacker.tracker import AttackerTracker
 from attacker.stage import classify_stage
 from adaptive.policy import RuleBasePolicy
 from deception.engines import DeceptionEngine, DeceptionInstruction
+
+from dataclasses import dataclass
+
+
+@dataclass
+class PendingResponse:
+    event: NetworkEvent
+    instruction: DeceptionInstruction
+    evidences: list[DetectionEvidence]
+
 
 class NetworkListener:
     def __init__(self):
@@ -37,7 +48,7 @@ class NetworkListener:
         self.worker_threads = []  #worker đang chạy
         self.thread_lock = threading.Lock()  # Lock để bảo vệ truy cập vào worker_threads
 
-        self.response_queues: dict[str, queue.Queue[DeceptionInstruction]] = {}
+        self.response_queues: dict[str, queue.Queue[PendingResponse]] = {}
         self.response_queue_lock = threading.Lock()
 
         self.rule_engine = RuleEngine(ghost_ports=self.ghost_ports)
@@ -45,24 +56,33 @@ class NetworkListener:
         self.policy = RuleBasePolicy()
         self.deception_engine = DeceptionEngine()
 
+    def _get_service(self, port: int) -> Optional[str]:
+        service_map = {
+            21: "FTP",
+            22: "SSH",
+            80: "HTTP",
+            443: "HTTP",
+        }
+        return service_map.get(port)
+
     def _register_response_queue(
         self,
         connection_id: str,
-    ) -> queue.Queue[DeceptionInstruction]:
+    ) -> queue.Queue[PendingResponse]:
         with self.response_queue_lock:
             if connection_id in self.response_queues:
                 raise ValueError(
-                    f"Response queue already exist: {connection_id}"
+                    f"Response queue already exists: {connection_id}"
                 )
-            response_queue: queue.Queue[DeceptionInstruction] = queue.Queue()
-            self.response_queues[connection_id] = response_queue
 
+            response_queue: queue.Queue[PendingResponse] = queue.Queue()
+            self.response_queues[connection_id] = response_queue
             return response_queue
 
     def _get_response_queue(
-        self, 
-        connection_id: str
-    ) -> Optional[queue.Queue[DeceptionInstruction]]:
+        self,
+        connection_id: str,
+    ) -> Optional[queue.Queue[PendingResponse]]:
         with self.response_queue_lock:
             return self.response_queues.get(connection_id)
 
@@ -72,40 +92,63 @@ class NetworkListener:
 
 
     ## sẽ tích hợp phản hồi sau khi làm xong deception
+    
     def _handle_connection(self, client_socket, addr, connection_id):
         try:
             while True:
                 data = client_socket.recv(4096)
                 if not data:
                     break
-                else:
-                    event = NetworkEvent(
-                        timestamp = datetime.datetime.now(datetime.timezone.utc),
-                        source_ip = addr[0],
-                        source_port = addr[1],
-                        destination_port = client_socket.getsockname()[1],
-                        protocol = "TCP",
-                        payload = data,
-                        connection_id = connection_id
-                    )
-                    self.event_queue.put(event)
-                    print(f"Received data from {addr}: {data} (ID: {connection_id})")
-        #chặn ngắt kết nối đột ngột từ client, tránh crash chương trình
+
+                event = NetworkEvent(
+                    timestamp=datetime.datetime.now(datetime.timezone.utc),
+                    source_ip=addr[0],
+                    source_port=addr[1],
+                    destination_port=client_socket.getsockname()[1],
+                    protocol="TCP",
+                    payload=data,
+                    connection_id=connection_id,
+                )
+
+                self.event_queue.put(event)
+
+                response_queue = self._get_response_queue(connection_id)
+                if response_queue is None:
+                    break
+
+                try:
+                    pending = response_queue.get(timeout=5)
+                except queue.Empty:
+                    print(f"Timeout waiting for response: {connection_id}")
+                    break
+
+                if pending.event is not event:
+                    print(f"Response/event mismatch: {connection_id}")
+                    break
+
+                response = self._build_response(pending)
+                if response:
+                    client_socket.sendall(response)
+
         except (ConnectionResetError, ConnectionAbortedError):
-            pass        
-        
+            pass
+
         except Exception as e:
             print(f"Error handling connection {connection_id} from {addr}: {e}")
+
         finally:
             client_socket.close()
             current_thread = threading.current_thread()
+
             with self.thread_lock:
                 if current_thread in self.worker_threads:
                     self.worker_threads.remove(current_thread)
                 if client_socket in self.client_sockets:
                     self.client_sockets.remove(client_socket)
+
             self._unregister_response_queue(connection_id)
             print(f"Closed connection {connection_id} from {addr}")
+
 
 
     
@@ -139,7 +182,13 @@ class NetworkListener:
                     )
 
                     if response_queue is not None:
-                        response_queue.put(instruction)
+                        response_queue.put(
+                            PendingResponse(
+                                event=event,
+                                instruction=instruction,
+                                evidences=evidences,
+                            )
+                        )
                     else:
                         print(
                             "Response queue unavailable for "
