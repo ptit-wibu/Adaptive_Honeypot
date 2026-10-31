@@ -7,7 +7,7 @@ import socket
 import threading
 from dataclasses import dataclass
 from typing import Optional
-
+from config.settings import settings
 from detection.rules import DetectionEvidence
 from network.events import NetworkEvent
 from deception.engines import DeceptionEngine, DeceptionInstruction
@@ -15,6 +15,8 @@ from detection.detector import RuleEngine
 from attacker.tracker import AttackerTracker
 from attacker.stage import classify_stage
 from adaptive.policy import RuleBasePolicy
+from adaptive.q_learning import QLearning
+
 
 
 @dataclass
@@ -27,44 +29,45 @@ class PendingResponse:
 
 class NetworkListener:
     def __init__(self):
-        self.host = "0.0.0.0"
-        self.service_ports = [21, 22, 80, 443]
+        network_config = settings.network
 
-        self.database_ghost_ports = [1433, 1521, 3306, 5432, 6379, 27017]
-        self.infrastructure_ghost_ports = [445, 3389, 5900, 9200, 11211]
+        self.host = network_config.host
+        self.service_ports = list(network_config.service_ports)
 
-        selected_database_ports = set(
-            random.sample(self.database_ghost_ports, 2)
-        )
-        selected_infrastructure_ports = set(
-            random.sample(self.infrastructure_ghost_ports, 2)
-        )
-        random_ghost_ports = set(random.sample(range(1024, 65536), 10))
+        self.database_ghost_ports = list(network_config.database_ghost_ports)
+        self.infrastructure_ghost_ports = list(network_config.infrastructure_ghost_ports)
+        selected_database_ports = set(random.sample(self.database_ghost_ports,network_config.selected_database_ports))
+        selected_infrastructure_ports = set(random.sample(self.infrastructure_ghost_ports,network_config.selected_infrastructure_ports))
 
-        self.ghost_ports = (
-            selected_database_ports
-            | selected_infrastructure_ports
-            | random_ghost_ports
-        )
+        random_ghost_ports = set(random.sample(range(network_config.random_ghost_port_min,network_config.random_ghost_port_max + 1),network_config.random_ghost_port_count))
+
+        self.ghost_ports = (selected_database_ports| selected_infrastructure_ports| random_ghost_ports)
 
         self.connection_counter = 0
         self.is_listening = False
         self.server_sockets = []
-        self.event_queue = queue.Queue(maxsize=10000)
+        self.event_queue = queue.Queue(maxsize=network_config.event_queue_maxsize)
 
         self.detection_thread = None
         self.client_sockets = []
         self.worker_threads = []
         self.thread_lock = threading.Lock()
 
-        self.response_queues: dict[
-            str, queue.Queue[PendingResponse]
-        ] = {}
+        self.response_queues: dict[str, queue.Queue[PendingResponse]] = {}
         self.response_queue_lock = threading.Lock()
 
         self.rule_engine = RuleEngine(ghost_ports=self.ghost_ports)
         self.attacker_tracker = AttackerTracker()
-        self.policy = RuleBasePolicy()
+        #self.policy = RuleBasePolicy()
+        self.q_learning = (
+            QLearning()
+            if settings.adaptive.enable_q_learning
+            else None
+        )
+
+        self.policy = RuleBasePolicy(
+            q_learning=self.q_learning
+        )
         self.deception_engine = DeceptionEngine()
 
     def _get_service(self, port: int) -> Optional[str]:
@@ -203,7 +206,7 @@ class NetworkListener:
             )
 
             while True:
-                data = client_socket.recv(4096)
+                data = client_socket.recv(settings.network.receive_buffer_size)
 
                 if not data:
                     break
@@ -226,7 +229,7 @@ class NetworkListener:
                     break
 
                 try:
-                    pending = response_queue.get(timeout=5)
+                    pending = response_queue.get(timeout=settings.network.response_timeout)
                 except queue.Empty:
                     print(
                         f"Timeout waiting for response: {connection_id}"
@@ -360,9 +363,18 @@ class NetworkListener:
                     )
 
                 stage = classify_stage(state)
-                action = self.policy.select(stage)
+                #action = self.policy.select(stage)
+                action = None
 
                 if event.payload != b"":
+                    action = self.policy.select(stage, state)
+                    # print("\n===== Q-TABLE =====")
+                    # for q_state, actions in self.q_learning.q_table.items():
+                    #     print(f"\nState: {q_state}")
+                    #     for q_action, q_value in actions.items():
+                    #         print(f"  {q_action.name}: {q_value:.4f}")
+
+                    # print("Epsilon:", self.q_learning.epsilon)
                     instruction = self.deception_engine.translate(action)
 
                     response_queue = self._get_response_queue(
@@ -387,7 +399,9 @@ class NetworkListener:
                 print(
                     f"Processed event: connection={event.connection_id}, "
                     f"attacker={event.source_ip}, "
-                    f"stage={stage.name}, action={action.name}, "
+                    #f"stage={stage.name}, action={action.name}, "
+                    f"stage={stage.name}, "
+                    f"action={action.name if action else 'NO_RESPONSE'}, "                  
                     f"evidences={len(evidences)}"
                 )
                 print(
@@ -421,7 +435,7 @@ class NetworkListener:
                     1,
                 )
                 sock.bind((self.host, port))
-                sock.listen(5)
+                sock.listen(settings.network.socket_backlog)
                 self.server_sockets.append(sock)
                 print(f"Listening on {self.host}:{port}")
 
@@ -455,7 +469,7 @@ class NetworkListener:
                         self.server_sockets,
                         [],
                         [],
-                        0.5,
+                        settings.network.select_timeout,
                     )
                 except (OSError, ValueError):
                     if not self.is_listening:

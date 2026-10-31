@@ -54,6 +54,7 @@ class AttackerTracker:
 
         if event.connection_id not in attacker_state.seen_connection_ids:
             attacker_state.connection_count += 1
+            attacker_state.interaction_count += 1
             attacker_state.seen_connection_ids.add(event.connection_id)
 
         return attacker_state

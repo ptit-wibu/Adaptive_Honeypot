@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from network.events import NetworkEvent
 from urllib.parse import unquote_plus
+from config.settings import settings
 
 class RuleSeverity(Enum):
     LOW = "LOW"
@@ -47,10 +48,26 @@ class BaseRule(ABC):
 
 
 class PortScanRule(BaseRule):
-    def __init__(self, sequence_threshold: int = 3, unique_ports_threshold: int = 5, time_window: int = 120):
-        self.sequence_threshold = sequence_threshold
-        self.unique_ports_threshold = unique_ports_threshold
-        self.time_window = time_window
+    def __init__(self, sequence_threshold: int | None = None, unique_ports_threshold: int | None = None, time_window: int | None = None):
+        config = settings.detection
+
+        self.sequence_threshold = (
+            sequence_threshold
+            if sequence_threshold is not None
+            else config.port_scan_sequence_threshold
+        )
+
+        self.unique_ports_threshold = (
+            unique_ports_threshold
+            if unique_ports_threshold is not None
+            else config.port_scan_unique_ports_threshold
+        )
+
+        self.time_window = (
+            time_window
+            if time_window is not None
+            else config.port_scan_time_window
+        )
 
     def evaluate(
         self,
@@ -113,9 +130,20 @@ class PortScanRule(BaseRule):
         return None
 
 class FloodAttackRule(BaseRule):
-    def __init__(self, connection_threshold: int = 15, time_window: float = 1.8):
-        self.connection_threshold = connection_threshold
-        self.time_window = time_window
+    def __init__(self,connection_threshold: int | None = None,time_window: float | None = None):
+        config = settings.detection
+
+        self.connection_threshold = (
+            connection_threshold
+            if connection_threshold is not None
+            else config.flood_connection_threshold
+        )
+
+        self.time_window = (
+            time_window
+            if time_window is not None
+            else config.flood_time_window
+        )
 
     def evaluate(
         self,
@@ -142,9 +170,21 @@ class FloodAttackRule(BaseRule):
         return None
 
 class BruteForceRule(BaseRule):
-    def __init__(self, attempt_threshold: int = 6, time_window: float = 45.0):
-        self.attempt_threshold = attempt_threshold
-        self.time_window = time_window
+    def __init__(self,attempt_threshold: int | None = None,time_window: float | None = None
+    ):
+        config = settings.detection
+
+        self.attempt_threshold = (
+            attempt_threshold
+            if attempt_threshold is not None
+            else config.brute_force_attempt_threshold
+        )
+
+        self.time_window = (
+            time_window
+            if time_window is not None
+            else config.brute_force_time_window
+        )
 
     def evaluate(
         self,
@@ -506,13 +546,34 @@ class BenignBotCrawlerRule(BaseRule):
         return None
 
 class PayloadAnomalyRule(BaseRule):
-    def __init__(self, max_payload_size: int = 8192, non_printable_threshold: float = 0.30, null_byte_threshold: int = 4, detected_anomalies: List[str] = None):
-        self.max_payload_size = max_payload_size
-        self.non_printable_threshold = non_printable_threshold
-        self.null_byte_threshold = null_byte_threshold
+    def __init__(self,max_payload_size: int | None = None,non_printable_threshold: float | None = None,null_byte_threshold: int | None = None,detected_anomalies: List[str] = None):
+        config = settings.detection
+
+        self.max_payload_size = (
+            max_payload_size
+            if max_payload_size is not None
+            else config.max_payload_size
+        )
+
+        self.non_printable_threshold = (
+            non_printable_threshold
+            if non_printable_threshold is not None
+            else config.non_printable_threshold
+        )
+
+        self.null_byte_threshold = (
+            null_byte_threshold
+            if null_byte_threshold is not None
+            else config.null_byte_threshold
+        )
 
         if detected_anomalies is None:
-            detected_anomalies = ["PAYLOAD_OVERSIZE", "NON_PRINTABLE_RATIO_EXCEEDED", "NULL_BYTE_EXCEEDED"]
+            detected_anomalies = [
+                "PAYLOAD_OVERSIZE",
+                "NON_PRINTABLE_RATIO_EXCEEDED",
+                "NULL_BYTE_EXCEEDED"
+            ]
+
         self.detected_anomalies = detected_anomalies
 
     def evaluate(
