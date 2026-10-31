@@ -7,6 +7,7 @@ import codecs
 from abc import ABC, abstractmethod
 from enum import Enum
 from network.events import NetworkEvent
+from urllib.parse import unquote_plus
 
 class RuleSeverity(Enum):
     LOW = "LOW"
@@ -46,7 +47,7 @@ class BaseRule(ABC):
 
 
 class PortScanRule(BaseRule):
-    def __init__(self, sequence_threshold: int = 5, unique_ports_threshold: int = 15, time_window: int = 120):
+    def __init__(self, sequence_threshold: int = 3, unique_ports_threshold: int = 5, time_window: int = 120):
         self.sequence_threshold = sequence_threshold
         self.unique_ports_threshold = unique_ports_threshold
         self.time_window = time_window
@@ -57,6 +58,8 @@ class PortScanRule(BaseRule):
         history: AttackerHistory
     ) -> DetectionEvidence | None:
         # Lọc các sự kiện trong cửa sổ thời gian
+        if event.payload != b"":
+            return None
         current_time = event.timestamp
 
         ports = [port for timestamp, port in history.port_events 
@@ -107,6 +110,7 @@ class PortScanRule(BaseRule):
                 )
 
             previous_port = port
+        return None
 
 class FloodAttackRule(BaseRule):
     def __init__(self, connection_threshold: int = 15, time_window: float = 1.8):
@@ -175,7 +179,7 @@ class SQLInjectionRule(BaseRule):
                 r"UNION\s+(?:ALL\s+)?SELECT",
                 r"OR\s+1\s*=\s*1",
                 r"AND\s+1\s*=\s*0",
-               # r"'\s*OR\s*'[a-zA-Z0-9]+'\s*=\s*'[a-zA-Z0-9]+",
+                r"'\s*OR\s*'[a-zA-Z0-9]+'\s*=\s*'[a-zA-Z0-9]+",
                 r"WAITFOR\s+DELAY\s+'[0-9:]+'",
                 r"pg_sleep\([0-9]+\)",
                 r"SLEEP\([0-9]+\)",
@@ -189,16 +193,20 @@ class SQLInjectionRule(BaseRule):
         event: NetworkEvent,
         history: AttackerHistory
     ) -> DetectionEvidence | None:
-        
-        payload = event.payload.decode('utf-8', errors = 'ignore') 
+
+        payload = event.payload.decode("utf-8", errors="ignore")
+        decoded_payload = unquote_plus(payload)
+
         detected_patterns = []
         detected_samples = []
-        for regex in self.regex_patterns:
-            for match in regex.finditer(payload):
-                detected_samples.append(match.group(0)) #match thực tế
-                detected_patterns.append(regex.pattern) #match regex
 
-        if detected_patterns and detected_samples:
+        for regex in self.regex_patterns:
+            for candidate in (payload, decoded_payload):
+                for match in regex.finditer(candidate):
+                    detected_patterns.append(regex.pattern)
+                    detected_samples.append(match.group(0))
+
+        if detected_patterns:
             return DetectionEvidence(
                 rule_name="SQL_INJECTION",
                 severity=RuleSeverity.CRITICAL,
@@ -209,10 +217,13 @@ class SQLInjectionRule(BaseRule):
                     "detected_patterns": detected_patterns,
                     "detected_samples": detected_samples,
                     "destination_port": event.destination_port,
-                    "payload": payload
+                    "payload": payload,
+                    "decoded_payload": decoded_payload,
                 }
             )
+
         return None
+
 
 class XSSAttackRule(BaseRule):
     def __init__(self, xss_patterns: List[str] = None):
@@ -236,12 +247,15 @@ class XSSAttackRule(BaseRule):
         history: AttackerHistory
     ) -> DetectionEvidence | None:
         payload = event.payload.decode('utf-8', errors = 'ignore')
+        decoded_payload = unquote_plus(payload)
+        
         detected_patterns = []
         detected_samples = []
         for regex in self.regex_patterns:
-            for match in regex.finditer(payload):
-                detected_samples.append(match.group(0)) #match thực tế
-                detected_patterns.append(regex.pattern) #match regex
+            for candidate in (payload, decoded_payload):
+                for match in regex.finditer(candidate):
+                    detected_samples.append(match.group(0)) #match thực tế
+                    detected_patterns.append(regex.pattern) #match regex
 
         if detected_patterns and detected_samples:
             return DetectionEvidence(
@@ -282,12 +296,15 @@ class PathTraversalRule(BaseRule):
     ) -> DetectionEvidence | None:
         
         payload = event.payload.decode('utf-8', errors = 'ignore')
+        decoded_payload = unquote_plus(payload)
+        
         detected_patterns = []
         detected_samples = []
         for regex in self.regex_patterns:
-            for match in regex.finditer(payload):
-                detected_samples.append(match.group(0))
-                detected_patterns.append(regex.pattern)
+            for candidate in (payload, decoded_payload):
+                for match in regex.finditer(candidate):
+                    detected_samples.append(match.group(0)) #match thực tế
+                    detected_patterns.append(regex.pattern) #match regex
 
         if detected_patterns and detected_samples:
             return DetectionEvidence(
@@ -329,12 +346,15 @@ class CommandInjectionRule(BaseRule):
     ) -> DetectionEvidence | None:
 
         payload = event.payload.decode('utf-8', errors = 'ignore')
+        decoded_payload = unquote_plus(payload)
+        
         detected_patterns = []
         detected_samples = []
         for regex in self.regex_patterns:
-            for match in regex.finditer(payload):
-                detected_samples.append(match.group(0))
-                detected_patterns.append(regex.pattern)
+            for candidate in (payload, decoded_payload):
+                for match in regex.finditer(candidate):
+                    detected_samples.append(match.group(0)) #match thực tế
+                    detected_patterns.append(regex.pattern) #match regex
 
         if detected_patterns and detected_samples:
             return DetectionEvidence(
@@ -379,12 +399,15 @@ class AttackToolFingerprintRule(BaseRule):
     ) -> DetectionEvidence | None:
 
         payload = event.payload.decode('utf-8', errors = 'ignore')
+        decoded_payload = unquote_plus(payload)
+        
         detected_patterns = []
         detected_samples = []
         for regex in self.regex_patterns:
-            for match in regex.finditer(payload):
-                detected_samples.append(match.group(0))
-                detected_patterns.append(regex.pattern)
+            for candidate in (payload, decoded_payload):
+                for match in regex.finditer(candidate):
+                    detected_samples.append(match.group(0)) #match thực tế
+                    detected_patterns.append(regex.pattern) #match regex
 
         if detected_patterns and detected_samples:
             return DetectionEvidence(
@@ -455,13 +478,17 @@ class BenignBotCrawlerRule(BaseRule):
         event: NetworkEvent,
         history: AttackerHistory
     ) -> DetectionEvidence | None:
-        payload = event.payload.decode('utf-8', errors='ignore')
+        payload = event.payload.decode('utf-8', errors = 'ignore')
+        decoded_payload = unquote_plus(payload)
+        
         detected_patterns = []
         detected_samples = []
         for regex in self.regex_patterns:
-            for match in regex.finditer(payload):
-                detected_samples.append(match.group(0))
-                detected_patterns.append(regex.pattern)
+            for candidate in (payload, decoded_payload):
+                for match in regex.finditer(candidate):
+                    detected_samples.append(match.group(0)) #match thực tế
+                    detected_patterns.append(regex.pattern) #match regex
+
         if detected_patterns and detected_samples:
             return DetectionEvidence(
                 rule_name="BENIGN_BOT_CRAWLER",

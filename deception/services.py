@@ -1,10 +1,10 @@
-
 import random
+import re
 import threading
-from typing import Optional
+from typing import Any, Optional
+from urllib.parse import unquote_plus
 
 from adaptive.action import AdaptiveAction
-from deception.engines import DeceptionInstruction
 from detection.rules import DetectionEvidence
 
 
@@ -15,26 +15,6 @@ class ServiceSimulator:
                 "NORMAL": [
                     b"<html><body><h1>Admin Portal</h1></body></html>",
                     b"<html><body><h1>Internal Dashboard</h1></body></html>",
-                ],
-                "SQL_INJECTION": [
-                    b"<html><body>Login failed. Invalid credentials.</body></html>",
-                    b"<html><body>Database query completed.</body></html>",
-                ],
-                "XSS": [
-                    b"<html><body>Profile updated successfully.</body></html>",
-                    b"<html><body>Welcome to the user dashboard.</body></html>",
-                ],
-                "PATH_TRAVERSAL": [
-                    b"root:x:0:0:root:/root:/bin/bash\n",
-                    b"www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n",
-                ],
-                "COMMAND_INJECTION": [
-                    b"uid=33(www-data) gid=33(www-data) groups=33(www-data)\n",
-                    b"Linux honeypot 5.15.0 x86_64 GNU/Linux\n",
-                ],
-                "BRUTE_FORCE": [
-                    b"<html><body>Authentication failed.</body></html>",
-                    b"<html><body>Invalid username or password.</body></html>",
                 ],
                 "DEFAULT": [
                     b"<html><body>Request processed.</body></html>",
@@ -67,6 +47,8 @@ class ServiceSimulator:
             tuple[str, str, str], bytes
         ] = {}
 
+        self.attacker_profiles: dict[str, dict[str, str]] = {}
+
         self._lock = threading.Lock()
 
     @staticmethod
@@ -80,56 +62,256 @@ class ServiceSimulator:
         )
 
     @staticmethod
+    def _decode_payload(payload: bytes) -> str:
+        return unquote_plus(
+            payload.decode("utf-8", errors="ignore")
+        ).lower()
+
+    def _get_attacker_profile(
+        self,
+        source_ip: str,
+    ) -> dict[str, str]:
+        attacker_id = source_ip.strip()
+
+        with self._lock:
+            profile = self.attacker_profiles.get(attacker_id)
+
+            if profile is None:
+                profiles = [
+                    {
+                        "hostname": "web-server",
+                        "os": "Ubuntu 22.04.3 LTS",
+                        "kernel": "5.15.0-91-generic",
+                        "username": "www-data",
+                        "uid": "33",
+                        "gid": "33",
+                        "cwd": "/var/www/html",
+                    },
+                    {
+                        "hostname": "internal-app",
+                        "os": "Ubuntu 20.04.6 LTS",
+                        "kernel": "5.4.0-164-generic",
+                        "username": "www-data",
+                        "uid": "33",
+                        "gid": "33",
+                        "cwd": "/var/www/html",
+                    },
+                    {
+                        "hostname": "db-server",
+                        "os": "Debian GNU/Linux 11",
+                        "kernel": "5.10.0-26-amd64",
+                        "username": "mysql",
+                        "uid": "104",
+                        "gid": "108",
+                        "cwd": "/var/lib/mysql",
+                    },
+                ]
+                profile = random.choice(profiles)
+                self.attacker_profiles[attacker_id] = profile
+
+            return dict(profile)
+
+    @staticmethod
     def _get_scenario(
         service: str,
         payload: bytes,
         evidences: Optional[list[DetectionEvidence]],
     ) -> str:
-        evidence_to_scenario = {
-            "SQL_INJECTION": "SQL_INJECTION",
-            "XSS_ATTACK": "XSS",
-            "PATH_TRAVERSAL": "PATH_TRAVERSAL",
-            "COMMAND_INJECTION": "COMMAND_INJECTION",
-            "BRUTE_FORCE": "BRUTE_FORCE",
-        }
-
-        for evidence in evidences or []:
-            scenario = evidence_to_scenario.get(evidence.rule_name)
-            if scenario is not None:
-                return scenario
-
         if service == "FTP":
-            command = payload.strip().upper()
+            command_line = payload.strip()
+            command = (
+                command_line.split(maxsplit=1)[0].upper()
+                if command_line
+                else b""
+            )
 
-            if command.startswith(b"USER "):
+            if command == b"USER":
                 return "USER"
-
-            if command.startswith(b"PASS "):
+            if command == b"PASS":
                 return "PASS"
+            return "DEFAULT"
 
         return "NORMAL" if service == "HTTP" else "DEFAULT"
 
+    def build_ftp_protocol_response(self, payload: bytes) -> bytes:
+        """Return the pre-authentication FTP protocol response."""
+        if not isinstance(payload, bytes):
+            raise TypeError("Payload must be bytes.")
+
+        command_line = payload.strip()
+        command = (
+            command_line.split(maxsplit=1)[0].upper()
+            if command_line
+            else b""
+        )
+
+        if command == b"USER":
+            return b"331 Password required\r\n"
+
+        if command == b"PASS":
+            return b"530 Login incorrect\r\n"
+
+        if command in (b"PWD", b"CWD", b"PASV", b"EPSV"):
+            return b"530 Please login with USER and PASS\r\n"
+
+        if command == b"QUIT":
+            return b"221 Goodbye\r\n"
+
+        if command in (b"TYPE", b"FEAT", b"SYST", b"NOOP"):
+            if command == b"TYPE":
+                return b"200 Type set\r\n"
+            if command == b"FEAT":
+                return b"211-Features\r\n211 End\r\n"
+            if command == b"SYST":
+                return b"215 UNIX Type: L8\r\n"
+            return b"200 OK\r\n"
+
+        return b"502 Command not implemented\r\n"
+
+    def build_ftp_post_login_response(self, payload: bytes) -> bytes:
+
+        if not isinstance(payload, bytes):
+            raise TypeError("Payload must be bytes.")
+
+        command_line = payload.strip()
+        parts = command_line.split(maxsplit=1) if command_line else []
+        command = parts[0].upper() if parts else b""
+
+        if command == b"PWD":
+            return b'257 "/var/www/html" is the current directory\r\n'
+
+        if command == b"SYST":
+            return b"215 UNIX Type: L8\r\n"
+
+        if command == b"LIST":
+            return (
+                b"150 Here comes the directory listing\r\n"
+                b"-rw-r--r-- 1 www-data www-data  2048 index.php\r\n"
+                b"-rw-r--r-- 1 www-data www-data  1024 config.php\r\n"
+                b"drwxr-xr-x 2 www-data www-data  4096 uploads\r\n"
+                b"drwxr-xr-x 2 www-data www-data  4096 assets\r\n"
+                b"226 Directory listing complete\r\n"
+            )
+
+        if command == b"NLST":
+            return (
+                b"150 Here comes the directory listing\r\n"
+                b"index.php\r\n"
+                b"config.php\r\n"
+                b"uploads\r\n"
+                b"assets\r\n"
+                b"226 Directory listing complete\r\n"
+            )
+
+        if command == b"QUIT":
+            return b"221 Goodbye\r\n"
+
+        return b"550 Command unavailable in simulated session\r\n"
+
+    def _get_post_exploitation_response(
+        self,
+        source_ip: str,
+        payload: bytes,
+    ) -> Optional[bytes]:
+        """
+        Simulate a few read-only system information queries.
+        The payload is inspected only; no command is executed.
+        """
+        text = self._decode_payload(payload)
+        profile = self._get_attacker_profile(source_ip)
+
+        if re.search(r"(?<![\w])whoami(?![\w])", text):
+            return f"{profile['username']}\n".encode()
+
+        if re.search(r"(?<![\w])hostname(?![\w])", text):
+            return f"{profile['hostname']}\n".encode()
+
+        if re.search(r"(?<![\w])pwd(?![\w])", text):
+            return f"{profile['cwd']}\n".encode()
+
+        if re.search(r"(?<![\w])id(?![\w])", text):
+            return (
+                f"uid={profile['uid']}({profile['username']}) "
+                f"gid={profile['gid']}({profile['username']}) "
+                f"groups={profile['gid']}({profile['username']})\n"
+            ).encode()
+
+        if "uname -a" in text:
+            return (
+                f"Linux {profile['hostname']} "
+                f"{profile['kernel']} x86_64 GNU/Linux\n"
+            ).encode()
+
+        if "cat /etc/os-release" in text:
+            return (
+                f'PRETTY_NAME="{profile["os"]}"\n'
+                "ID=linux\n"
+            ).encode()
+
+        if re.search(r"(?<![\w])ls(?![\w])", text):
+            return (
+                b"index.php\n"
+                b"config.php\n"
+                b"uploads\n"
+                b"assets\n"
+                b"backup\n"
+            )
+
+        if "cat /etc/passwd" in text:
+            return (
+                b"root:x:0:0:root:/root:/bin/bash\n"
+                b"www-data:x:33:33:www-data:/var/www:"
+                b"/usr/sbin/nologin\n"
+                b"mysql:x:104:108:MySQL Server:"
+                b"/nonexistent:/bin/false\n"
+            )
+
+        if "ps aux" in text:
+            return (
+                b"USER       PID %CPU %MEM COMMAND\n"
+                b"root         1  0.0  0.1 /sbin/init\n"
+                b"www-data   412  0.1  0.5 apache2\n"
+                b"mysql      528  0.2  1.2 mysqld\n"
+            )
+
+        if "netstat" in text or "ss -tulpn" in text:
+            return (
+                b"tcp  0  0 0.0.0.0:80    0.0.0.0:* LISTEN\n"
+                b"tcp  0  0 0.0.0.0:3306  0.0.0.0:* LISTEN\n"
+            )
+
+        return None
+
     def build_response(
         self,
-        instruction: DeceptionInstruction,
+        instruction: Any,
         source_ip: str,
         service: str,
         payload: bytes = b"",
         evidences: Optional[list[DetectionEvidence]] = None,
     ) -> bytes:
-        if not isinstance(instruction, DeceptionInstruction):
-            raise TypeError(
-                "Instruction must be a DeceptionInstruction"
+        # Avoid importing DeceptionInstruction and creating a circular import.
+        action = getattr(instruction, "action", None)
+        metadata = getattr(instruction, "metadata", {})
+
+        if action not in (
+            AdaptiveAction.NORMAL,
+            AdaptiveAction.VULNERABLE_SERVICE,
+        ):
+            raise ValueError(
+                "ServiceSimulator only handles NORMAL or "
+                "VULNERABLE_SERVICE."
             )
 
-        if instruction.action != AdaptiveAction.VULNERABLE_SERVICE:
-            raise ValueError(
-                "ServiceSimulator chỉ xử lý VULNERABLE_SERVICE."
-            )
+        if not isinstance(metadata, dict):
+            raise TypeError("Instruction metadata must be a dictionary.")
 
-        if instruction.metadata.get("simulation_only") is not True:
+        if (
+            action == AdaptiveAction.VULNERABLE_SERVICE
+            and metadata.get("simulation_only") is not True
+        ):
             raise ValueError(
-                "Vulnerable service phải chạy ở chế độ mô phỏng."
+                "Vulnerable service must run in simulation-only mode."
             )
 
         if not isinstance(source_ip, str) or not source_ip.strip():
@@ -146,16 +328,25 @@ class ServiceSimulator:
         if service_key not in self.responses:
             raise ValueError(f"Unsupported service: {service}")
 
-        scenario = self._get_scenario(
-            service_key,
-            payload,
-            evidences,
-        )
+        if service_key == "FTP":
+            return self.build_ftp_protocol_response(payload)
+
+        if action == AdaptiveAction.VULNERABLE_SERVICE:
+            if service_key == "HTTP":
+                simulated = self._get_post_exploitation_response(
+                    source_ip=source_ip,
+                    payload=payload,
+                )
+                if simulated is not None:
+                    return self._build_http_response(simulated)
+
+            scenario = "DEFAULT"
+        else:
+            scenario = "NORMAL"
 
         variants = self.responses[service_key]
         if scenario not in variants:
             scenario = "DEFAULT"
-
         if scenario not in variants:
             scenario = next(iter(variants))
 
@@ -166,7 +357,6 @@ class ServiceSimulator:
                 self.assigned_responses[key] = random.choice(
                     variants[scenario]
                 )
-
             response = self.assigned_responses[key]
 
         if service_key == "HTTP":

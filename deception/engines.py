@@ -1,13 +1,13 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
 import time
-import random
 
 from adaptive.action import AdaptiveAction
-
+from deception.honeytoken import HoneytokenManager
 from detection.rules import DetectionEvidence
 from deception.banner import BannerProvider
 from deception.services import ServiceSimulator
+
 
 @dataclass
 class DeceptionInstruction:
@@ -16,17 +16,19 @@ class DeceptionInstruction:
     delay_ms: int = 0
     metadata: dict[str, Any] = field(default_factory=dict)
 
+
 class DeceptionEngine:
     def __init__(self, slow_response_delay_ms: int = 1000) -> None:
-        self.banner_provider = BannerProvider()
-        self.service_simulator = ServiceSimulator()
-        if(
+        if (
             not isinstance(slow_response_delay_ms, int)
             or isinstance(slow_response_delay_ms, bool)
             or slow_response_delay_ms < 0
         ):
             raise ValueError("Slow response must be a non-negative integer")
 
+        self.banner_provider = BannerProvider()
+        self.service_simulator = ServiceSimulator()
+        self.honeytoken_manager = HoneytokenManager()
         self.slow_response_delay_ms = slow_response_delay_ms
 
     def translate(self, action: AdaptiveAction) -> DeceptionInstruction:
@@ -37,37 +39,109 @@ class DeceptionEngine:
             return DeceptionInstruction(
                 action=action,
                 response_type="NORMAL_RESPONSE",
-        )
+            )
 
         if action == AdaptiveAction.SLOW_RESPONSE:
             return DeceptionInstruction(
                 action=action,
                 response_type="NORMAL_RESPONSE",
                 delay_ms=self.slow_response_delay_ms,
-        )
+            )
 
         if action == AdaptiveAction.MISLEADING_BANNER:
             return DeceptionInstruction(
                 action=action,
                 response_type="MISLEADING_BANNER",
-        )
+            )
 
         if action == AdaptiveAction.VULNERABLE_SERVICE:
             return DeceptionInstruction(
                 action=action,
                 response_type="SIMULATED_VULNERABLE_SERVICE",
-                metadata={"simulation_only": True}
-        )
+                metadata={"simulation_only": True},
+            )
 
         if action == AdaptiveAction.HONEYTOKEN_DECEPTION:
             return DeceptionInstruction(
                 action=action,
                 response_type="HONEYTOKEN_DECEPTION",
-        )
+            )
 
         raise ValueError(f"Unsupported Action {action}")
 
-    
+    def _build_honeytoken_response(
+        self,
+        source_ip: str,
+        payload: bytes,
+        evidences: Optional[list[DetectionEvidence]] = None,
+    ) -> Optional[bytes]:
+        if not payload:
+            return None
+
+        text = self.honeytoken_manager._decode_payload(payload)
+
+        rule_names = {
+            evidence.rule_name
+            for evidence in (evidences or [])
+        }
+
+        if (
+            "PATH_TRAVERSAL" in rule_names
+            or "/etc/passwd" in text
+            or "/etc/shadow" in text
+        ):
+            return self.honeytoken_manager.get_path_traversal_response(
+                payload
+            )
+
+        if (
+            "COMMAND_INJECTION" in rule_names
+            or any(
+                marker in text
+                for marker in (
+                    "whoami",
+                    "uname",
+                    "cat /etc/passwd",
+                    "pwd",
+                    "id",
+                )
+            )
+        ):
+            return self.honeytoken_manager.get_command_injection_response(
+                payload
+            )
+
+        if (
+            "SQL_INJECTION" in rule_names
+            or any(
+                marker in text
+                for marker in (
+                    "union select",
+                    "information_schema",
+                    "select user",
+                    "select username",
+                    "select password",
+                    "select passwd",
+                    "show databases",
+                    "sqlite_master",
+                )
+            )
+        ):
+            return self.honeytoken_manager.get_sql_injection_response(
+                payload=payload,
+                source_ip=source_ip,
+            )
+
+        if (
+            "XSS_ATTACK" in rule_names
+            or "<script" in text
+            or ("<img" in text and "onerror" in text)
+            or ("<svg" in text and "onload" in text)
+        ):
+            return self.honeytoken_manager.get_xss_response(payload)
+
+        return None
+
     def build_response(
         self,
         instruction: DeceptionInstruction,
@@ -76,7 +150,6 @@ class DeceptionEngine:
         payload: bytes = b"",
         evidences: Optional[list[DetectionEvidence]] = None,
     ) -> Optional[bytes]:
-
         if not isinstance(instruction, DeceptionInstruction):
             raise TypeError("Instruction must be a DeceptionInstruction")
 
@@ -89,16 +162,62 @@ class DeceptionEngine:
         if not isinstance(payload, bytes):
             raise TypeError("Payload must be bytes.")
 
+        source_ip = source_ip.strip()
         service = service.strip().upper()
         action = instruction.action
 
         if action == AdaptiveAction.SLOW_RESPONSE:
-            if instruction.delay_ms > 0:
-                time.sleep(instruction.delay_ms / 1000)
+            delay_ms = instruction.delay_ms
 
-            action = AdaptiveAction.NORMAL
+            if (
+                not isinstance(delay_ms, int)
+                or isinstance(delay_ms, bool)
+                or delay_ms < 0
+            ):
+                raise ValueError(
+                    "Instruction delay must be a non-negative integer."
+                )
+
+            if delay_ms:
+                time.sleep(delay_ms / 1000)
+
+            # Slow response changes timing, not response semantics.
+            normal_instruction = self.translate(AdaptiveAction.NORMAL)
+            return self.build_response(
+                instruction=normal_instruction,
+                source_ip=source_ip,
+                service=service,
+                payload=payload,
+                evidences=evidences,
+            )
+
+        if action == AdaptiveAction.NORMAL:
+            if service == "FTP":
+                return (
+                    self.service_simulator.build_ftp_protocol_response(payload)
+                    if payload.strip()
+                    else None
+                )
+
+            if service == "HTTP":
+                return self.service_simulator.build_response(
+                    instruction=instruction,
+                    source_ip=source_ip,
+                    service=service,
+                    payload=payload,
+                    evidences=evidences,
+                )
+
+            return None
 
         if action == AdaptiveAction.MISLEADING_BANNER:
+            if service == "FTP":
+                return (
+                    self.service_simulator.build_ftp_protocol_response(payload)
+                    if payload.strip()
+                    else None
+                )
+
             return self.banner_provider.build_response(
                 instruction=instruction,
                 source_ip=source_ip,
@@ -114,35 +233,51 @@ class DeceptionEngine:
                 evidences=evidences,
             )
 
-        if action == AdaptiveAction.NORMAL:
-            if service == "HTTP":
-                body = b"Service unavailable."
-                return (
-                    b"HTTP/1.1 503 Service Unavailable\r\n"
-                    b"Content-Type: text/plain; charset=utf-8\r\n"
-                    + f"Content-Length: {len(body)}\r\n".encode("ascii")
-                    + b"Connection: close\r\n\r\n"
-                    + body
-                )
+        if action == AdaptiveAction.HONEYTOKEN_DECEPTION:
 
             if service == "FTP":
-                command = payload.strip().upper()
+                return (
+                    self.service_simulator.build_ftp_protocol_response(payload)
+                    if payload.strip()
+                    else None
+                )
 
-                if command.startswith(b"USER "):
-                    return b"530 Login unavailable\r\n"
-
-                if command.startswith(b"PASS "):
-                    return b"530 Login incorrect\r\n"
-
-                return b"502 Command not implemented\r\n"
-
-            if service == "SSH":
-                # Trien khai ssh sau
-                return None
-
-            return None
-
-        if action == AdaptiveAction.HONEYTOKEN_DECEPTION:
-            return None
+            return self._build_honeytoken_response(
+                source_ip=source_ip,
+                payload=payload,
+                evidences=evidences,
+            )
 
         raise ValueError(f"Unsupported action: {action}")
+
+    def build_ftp_post_login_response(self, payload: bytes) -> bytes:
+        return self.service_simulator.build_ftp_post_login_response(payload)
+
+    def process_honeytoken_interaction(
+        self,
+        source_ip: str,
+        service: str,
+        connection_id: str,
+        payload: bytes,
+    ) -> str:
+        if not isinstance(service, str):
+            raise TypeError("Service must be a string.")
+
+        if service.strip().upper() != "FTP":
+            return "NO_MATCH"
+
+        return self.honeytoken_manager.process_ftp_command(
+            source_ip=source_ip,
+            connection_id=connection_id,
+            payload=payload,
+        )
+
+    def close_honeytoken_session(
+        self,
+        source_ip: str,
+        connection_id: str,
+    ) -> None:
+        self.honeytoken_manager.close_session(
+            source_ip=source_ip,
+            connection_id=connection_id,
+        )

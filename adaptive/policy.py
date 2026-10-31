@@ -6,8 +6,8 @@ class RuleBasePolicy:
         AttackStage.UNKNOWN: AdaptiveAction.NORMAL,
         AttackStage.INITIAL_ACCESS: AdaptiveAction.MISLEADING_BANNER,
         AttackStage.RECONNAISSANCE: AdaptiveAction.SLOW_RESPONSE,
-        AttackStage.EXPLOITATION: AdaptiveAction.VULNERABLE_SERVICE,
-        AttackStage.POST_EXPLOITATION: AdaptiveAction.HONEYTOKEN_DECEPTION
+        AttackStage.EXPLOITATION: AdaptiveAction.HONEYTOKEN_DECEPTION,
+        AttackStage.POST_EXPLOITATION: AdaptiveAction.VULNERABLE_SERVICE
     }
 
     def select(self, stage:AttackStage) -> AdaptiveAction:

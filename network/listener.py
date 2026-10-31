@@ -1,21 +1,20 @@
+
 import datetime
 import queue
 import random
-import socket
 import select
+import socket
 import threading
+from dataclasses import dataclass
+from typing import Optional
+
 from detection.rules import DetectionEvidence
 from network.events import NetworkEvent
-from typing import Optional
-from deception.engines import DeceptionInstruction
-
+from deception.engines import DeceptionEngine, DeceptionInstruction
 from detection.detector import RuleEngine
 from attacker.tracker import AttackerTracker
 from attacker.stage import classify_stage
 from adaptive.policy import RuleBasePolicy
-from deception.engines import DeceptionEngine, DeceptionInstruction
-
-from dataclasses import dataclass
 
 
 @dataclass
@@ -23,32 +22,44 @@ class PendingResponse:
     event: NetworkEvent
     instruction: DeceptionInstruction
     evidences: list[DetectionEvidence]
+    honeytoken_status: str = "NO_MATCH"
 
 
 class NetworkListener:
     def __init__(self):
         self.host = "0.0.0.0"
         self.service_ports = [21, 22, 80, 443]
-        #self.ghost_ports = set([1433, 1521, 3306, 5432, 6379, 27017]) | set(random.sample(range(1024, 65536), 10))
-        
+
         self.database_ghost_ports = [1433, 1521, 3306, 5432, 6379, 27017]
         self.infrastructure_ghost_ports = [445, 3389, 5900, 9200, 11211]
-        selected_database_ports = set(random.sample(self.database_ghost_ports, 2))
-        selected_infrastructure_ports = set(random.sample(self.infrastructure_ghost_ports, 2))
+
+        selected_database_ports = set(
+            random.sample(self.database_ghost_ports, 2)
+        )
+        selected_infrastructure_ports = set(
+            random.sample(self.infrastructure_ghost_ports, 2)
+        )
         random_ghost_ports = set(random.sample(range(1024, 65536), 10))
-        self.ghost_ports = selected_database_ports | selected_infrastructure_ports | random_ghost_ports
+
+        self.ghost_ports = (
+            selected_database_ports
+            | selected_infrastructure_ports
+            | random_ghost_ports
+        )
 
         self.connection_counter = 0
         self.is_listening = False
         self.server_sockets = []
-        self.event_queue = queue.Queue(maxsize=10000)  
+        self.event_queue = queue.Queue(maxsize=10000)
 
         self.detection_thread = None
-        self.client_sockets = [] # connection socket đang được xử lý
-        self.worker_threads = []  #worker đang chạy
-        self.thread_lock = threading.Lock()  # Lock để bảo vệ truy cập vào worker_threads
+        self.client_sockets = []
+        self.worker_threads = []
+        self.thread_lock = threading.Lock()
 
-        self.response_queues: dict[str, queue.Queue[PendingResponse]] = {}
+        self.response_queues: dict[
+            str, queue.Queue[PendingResponse]
+        ] = {}
         self.response_queue_lock = threading.Lock()
 
         self.rule_engine = RuleEngine(ghost_ports=self.ghost_ports)
@@ -90,13 +101,110 @@ class NetworkListener:
         with self.response_queue_lock:
             self.response_queues.pop(connection_id, None)
 
+    def _send_initial_banner(
+        self,
+        client_socket: socket.socket,
+        source_ip: str,
+        service: Optional[str],
+    ) -> None:
+        if service not in ("FTP", "SSH"):
+            return
 
-    ## sẽ tích hợp phản hồi sau khi làm xong deception
-    
-    def _handle_connection(self, client_socket, addr, connection_id):
+        banner = self.deception_engine.banner_provider.get_banner(
+            source_ip=source_ip,
+            service=service,
+        )
+
+        client_socket.sendall(banner)
+
+    def _get_http_server_header(self, source_ip: str) -> Optional[bytes]:
+        banner = self.deception_engine.banner_provider.get_banner(
+            source_ip=source_ip,
+            service="HTTP",
+        )
+
+        for line in banner.split(b"\r\n"):
+            if line.lower().startswith(b"server:"):
+                return line
+
+        return None
+
+    def _prepare_http_response(
+        self,
+        response: bytes,
+        source_ip: str,
+    ) -> bytes:
+        server_header = self._get_http_server_header(source_ip)
+
+        if response.startswith(b"HTTP/"):
+            header_end = response.find(b"\r\n\r\n")
+
+            if header_end == -1:
+                body = b""
+                headers = response.split(b"\r\n")
+            else:
+                headers = response[:header_end].split(b"\r\n")
+                body = response[header_end + 4:]
+
+            has_server_header = any(
+                line.lower().startswith(b"server:")
+                for line in headers[1:]
+            )
+
+            if server_header and not has_server_header:
+                headers.insert(1, server_header)
+
+            has_content_length = any(
+                line.lower().startswith(b"content-length:")
+                for line in headers[1:]
+            )
+
+            if not has_content_length:
+                headers.append(
+                    f"Content-Length: {len(body)}".encode("ascii")
+                )
+
+            if not any(
+                line.lower().startswith(b"connection:")
+                for line in headers[1:]
+            ):
+                headers.append(b"Connection: close")
+
+            return b"\r\n".join(headers) + b"\r\n\r\n" + body
+
+        headers = [
+            b"HTTP/1.1 200 OK",
+            b"Content-Type: text/html; charset=utf-8",
+            f"Content-Length: {len(response)}".encode("ascii"),
+            b"Connection: close",
+        ]
+
+        if server_header:
+            headers.insert(1, server_header)
+
+        return b"\r\n".join(headers) + b"\r\n\r\n" + response
+
+    def _handle_connection(
+        self,
+        client_socket: socket.socket,
+        addr,
+        connection_id: str,
+    ) -> None:
+        service = None
+
         try:
+            destination_port = client_socket.getsockname()[1]
+            service = self._get_service(destination_port)
+
+            self._send_initial_banner(
+                client_socket=client_socket,
+                source_ip=addr[0],
+                service=service,
+            )
+
             while True:
                 data = client_socket.recv(4096)
+
                 if not data:
                     break
 
@@ -104,7 +212,7 @@ class NetworkListener:
                     timestamp=datetime.datetime.now(datetime.timezone.utc),
                     source_ip=addr[0],
                     source_port=addr[1],
-                    destination_port=client_socket.getsockname()[1],
+                    destination_port=destination_port,
                     protocol="TCP",
                     payload=data,
                     connection_id=connection_id,
@@ -113,46 +221,114 @@ class NetworkListener:
                 self.event_queue.put(event)
 
                 response_queue = self._get_response_queue(connection_id)
+
                 if response_queue is None:
                     break
 
                 try:
                     pending = response_queue.get(timeout=5)
                 except queue.Empty:
-                    print(f"Timeout waiting for response: {connection_id}")
+                    print(
+                        f"Timeout waiting for response: {connection_id}"
+                    )
                     break
 
                 if pending.event is not event:
                     print(f"Response/event mismatch: {connection_id}")
                     break
 
-                response = self._build_response(pending)
-                if response:
-                    client_socket.sendall(response)
+                print(
+                    f"[Response] action={pending.instruction.action.name}, "
+                    f"service={service}, "
+                    f"payload={pending.event.payload!r}, "
+                    f"evidences={[e.rule_name for e in pending.evidences]}"
+                )
 
-        except (ConnectionResetError, ConnectionAbortedError):
+
+                if service == "FTP" and pending.honeytoken_status == "LOGIN_SUCCESS":
+                    response = b"230 User logged in successfully.\r\n"
+
+                elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
+                    response = self.deception_engine.build_ftp_post_login_response(
+                        pending.event.payload
+                    )
+
+                elif service == "FTP" and pending.honeytoken_status == "RESTRICTED":
+                    response = (
+                        b"550 Access denied. "
+                        b"No session privileges available.\r\n"
+                    )
+
+                elif service == "FTP" and pending.honeytoken_status == "QUIT":
+                    response = b"221 Goodbye.\r\n"
+
+                else:
+                    response = self.deception_engine.build_response(
+                        instruction=pending.instruction,
+                        source_ip=pending.event.source_ip,
+                        service=service or "UNKNOWN",
+                        payload=pending.event.payload,
+                        evidences=pending.evidences,
+                    )
+
+                if response is not None:
+                    if service == "HTTP":
+                        response = self._prepare_http_response(
+                            response=response,
+                            source_ip=addr[0],
+                        )
+
+                    client_socket.sendall(response)
+                
+                if service == "FTP" and (
+                    pending.honeytoken_status == "QUIT"
+                    or data.strip().upper().startswith(b"QUIT")
+                ):
+                    break
+                
+                if service in ("HTTP", "SSH"):
+                    break
+
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
             pass
 
-        except Exception as e:
-            print(f"Error handling connection {connection_id} from {addr}: {e}")
+        except OSError as exc:
+            if self.is_listening:
+                print(
+                    f"Socket error for {connection_id} from {addr}: {exc}"
+                )
+
+        except Exception as exc:
+            print(
+                f"Error handling connection {connection_id} "
+                f"from {addr}: {exc}"
+            )
 
         finally:
-            client_socket.close()
+            try:
+                client_socket.close()
+            except OSError:
+                pass
+
+            if service == "FTP":
+                self.deception_engine.close_honeytoken_session(
+                    source_ip=addr[0],
+                    connection_id=connection_id,
+                )
+
             current_thread = threading.current_thread()
 
             with self.thread_lock:
                 if current_thread in self.worker_threads:
                     self.worker_threads.remove(current_thread)
+
                 if client_socket in self.client_sockets:
                     self.client_sockets.remove(client_socket)
 
             self._unregister_response_queue(connection_id)
             print(f"Closed connection {connection_id} from {addr}")
 
-
-
-    
-    def _detection_worker(self):
+    def _detection_worker(self) -> None:
         while True:
             try:
                 event = self.event_queue.get(timeout=1)
@@ -170,8 +346,20 @@ class NetworkListener:
                         evidence
                     )
 
-                stage = classify_stage(state)
+                honeytoken_status = self.deception_engine.process_honeytoken_interaction(
+                    source_ip=event.source_ip,
+                    service=self._get_service(event.destination_port) or "UNKNOWN",
+                    connection_id=event.connection_id,
+                    payload=event.payload,
+                )
 
+                if honeytoken_status == "LOGIN_SUCCESS":
+                    state = self.attacker_tracker.mark_honeytoken_triggered(
+                        attacker_id=event.source_ip,
+                        timestamp=event.timestamp,
+                    )
+
+                stage = classify_stage(state)
                 action = self.policy.select(stage)
 
                 if event.payload != b"":
@@ -187,6 +375,7 @@ class NetworkListener:
                                 event=event,
                                 instruction=instruction,
                                 evidences=evidences,
+                                honeytoken_status=honeytoken_status,
                             )
                         )
                     else:
@@ -201,137 +390,187 @@ class NetworkListener:
                     f"stage={stage.name}, action={action.name}, "
                     f"evidences={len(evidences)}"
                 )
+                print(
+                    f"Evidence rules: "
+                    f"{[evidence.rule_name for evidence in evidences]}"
+                )
 
-            except Exception as e:
+            except Exception as exc:
                 print(
                     f"Error processing event "
-                    f"{getattr(event, 'connection_id', 'unknown')}: {e}"
+                    f"{getattr(event, 'connection_id', 'unknown')}: {exc}"
                 )
 
             finally:
                 self.event_queue.task_done()
 
-
-    def start(self):
+    def start(self) -> None:
         all_ports = self.service_ports + list(self.ghost_ports)
+
         for port in all_ports:
+            sock = None
+
             try:
                 sock = socket.socket(
                     socket.AF_INET,
-                    socket.SOCK_STREAM
+                    socket.SOCK_STREAM,
                 )
-                    
-                sock.setsockopt(socket.SOL_SOCKET,
+                sock.setsockopt(
+                    socket.SOL_SOCKET,
                     socket.SO_REUSEADDR,
-                    1
+                    1,
                 )
-                    
                 sock.bind((self.host, port))
                 sock.listen(5)
                 self.server_sockets.append(sock)
                 print(f"Listening on {self.host}:{port}")
-                #sock.settimeout(0.5)  
-                #mặc định accept() sẽ block cho đến khi có kết nối đến. settimeout để không bị chờ, nhưng nếu cỡ 20 port thì tốn 0.5x20 = 10s sau đó mới check lại cổng ý -> Không tối ưu.
 
-            except Exception as e:
-                print(f"Failed to create socket for port {port}: {e}")
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-                continue
+            except Exception as exc:
+                print(f"Failed to create socket on port {port}: {exc}")
+
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
 
         if not self.server_sockets:
             print("No sockets to listen on. Exiting.")
             return
-            
+
         self.is_listening = True
 
         self.detection_thread = threading.Thread(
-            target=self._detection_worker, 
+            target=self._detection_worker,
             name="DetectionWorker",
-            daemon=False) #detection thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
-                #daemon thread có thể bị dừng đột ngột khi chương trình kết thúc, khiến resource/work chưa được giải phóng hoàn toàn
+            daemon=False,
+        )
         self.detection_thread.start()
         print("Detection worker started.")
 
-        while self.is_listening:
-            readable, _, _ = select.select(self.server_sockets, [], [], 0.5) #sử dụng select để kiểm tra các socket có sẵn để đọc, với timeout 0.5 giây
-            for sock in readable:
-                if not self.is_listening:
-                    break
+        try:
+            while self.is_listening:
                 try:
-                    client_socket, addr = sock.accept()
-                    self.connection_counter += 1
-                    connection_id = f"conn_{self.connection_counter}"
-                    self._register_response_queue(connection_id)
-                    port = sock.getsockname()[1]
-
-                    connection_event = NetworkEvent(
-                        timestamp = datetime.datetime.now(datetime.timezone.utc),
-                        source_ip = addr[0],
-                        source_port = addr[1],
-                        destination_port = port,
-                        protocol = "TCP",
-                        payload = b'',
-                        connection_id = connection_id
+                    readable, _, _ = select.select(
+                        self.server_sockets,
+                        [],
+                        [],
+                        0.5,
                     )
-                    self.event_queue.put(connection_event)
-                    #print(f"Accepted connection from {addr} on port {port} (ID: {connection_id})")
+                except (OSError, ValueError):
+                    if not self.is_listening:
+                        break
+                    raise
 
-                    worker_thread = threading.Thread(
-                        target=self._handle_connection, 
-                        args=(client_socket, addr, connection_id),
-                        daemon = False, #worker thread không daemon, để lifecycle được quản lý rõ ràng bằng stop() + join()
-                    )
+                for server_socket in readable:
+                    if not self.is_listening:
+                        break
 
-                    with self.thread_lock:
-                        self.worker_threads.append(worker_thread)
-                        self.client_sockets.append(client_socket)
-                    worker_thread.start()
-                    print(f"Connection from {addr} on port {port} (ID: {connection_id})")
-                        #client_socket.close()
-                except Exception as e:
-                    print(f"Error accepting connection on port {port}: {e}")
-                    continue
+                    try:
+                        client_socket, addr = server_socket.accept()
+                        port = server_socket.getsockname()[1]
 
+                        with self.thread_lock:
+                            self.connection_counter += 1
+                            connection_id = f"conn_{self.connection_counter}"
 
-    def stop(self):
+                        self._register_response_queue(connection_id)
+
+                        connection_event = NetworkEvent(
+                            timestamp=datetime.datetime.now(
+                                datetime.timezone.utc
+                            ),
+                            source_ip=addr[0],
+                            source_port=addr[1],
+                            destination_port=port,
+                            protocol="TCP",
+                            payload=b"",
+                            connection_id=connection_id,
+                        )
+
+                        self.event_queue.put(connection_event)
+
+                        worker_thread = threading.Thread(
+                            target=self._handle_connection,
+                            args=(
+                                client_socket,
+                                addr,
+                                connection_id,
+                            ),
+                            daemon=False,
+                        )
+
+                        with self.thread_lock:
+                            self.worker_threads.append(worker_thread)
+                            self.client_sockets.append(client_socket)
+
+                        worker_thread.start()
+
+                        print(
+                            f"Connection from {addr} on port {port} "
+                            f"(ID: {connection_id})"
+                        )
+
+                    except OSError as exc:
+                        if self.is_listening:
+                            print(
+                                f"Error accepting connection "
+                                f"on port {port}: {exc}"
+                            )
+
+                    except Exception as exc:
+                        print(
+                            f"Error accepting connection: {exc}"
+                        )
+
+        finally:
+            if self.is_listening:
+                self.stop()
+
+    def stop(self) -> None:
         self.is_listening = False
 
-
-        for sock in self.server_sockets:
+        for server_socket in self.server_sockets:
             try:
-                sock.close()
-            except Exception as e:
-                print(f"Error closing socket: {e}")
+                server_socket.close()
+            except OSError:
+                pass
+
         self.server_sockets.clear()
         print("Stopped listening on all ports.")
 
         with self.thread_lock:
             client_sockets = list(self.client_sockets)
+
         for client_socket in client_sockets:
             try:
                 client_socket.shutdown(socket.SHUT_RDWR)
             except OSError:
-                pass 
+                pass
 
             try:
                 client_socket.close()
             except OSError:
-                pass  
+                pass
+
+        current_thread = threading.current_thread()
 
         with self.thread_lock:
             worker_threads = list(self.worker_threads)
-        for thread in worker_threads:
-            if thread.is_alive():
-                thread.join()  # Chờ tất cả các worker threads kết thúc
-            #self.worker_threads.clear()
 
-        if self.detection_thread and self.detection_thread.is_alive():
-            self.detection_thread.join() #Thread gọi stop() sẽ đứng chờ cho đến khi detection_thread thực sự kết thúc
+        for thread in worker_threads:
+            if thread is not current_thread and thread.is_alive():
+                thread.join()
+
+        if (
+            self.detection_thread
+            and self.detection_thread is not current_thread
+            and self.detection_thread.is_alive()
+        ):
+            self.detection_thread.join()
 
         with self.thread_lock:
             self.worker_threads.clear()
             self.client_sockets.clear()
+
         self.detection_thread = None
