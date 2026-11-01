@@ -2,3 +2,6 @@ tests/
 .pytest_cache/
 *.py[cod]
 __pycache__/
+data/*.db
+data/*.sqlite
+data/*.sqlite3

@@ -5,6 +5,7 @@ import random
 import select
 import socket
 import threading
+
 from dataclasses import dataclass
 from typing import Optional
 from config.settings import settings
@@ -16,6 +17,8 @@ from attacker.tracker import AttackerTracker
 from attacker.stage import classify_stage
 from adaptive.policy import RuleBasePolicy
 from adaptive.q_learning import QLearning
+from storage.database import Database
+from telemetry.collector import TelemetryCollector
 
 
 
@@ -69,6 +72,9 @@ class NetworkListener:
             q_learning=self.q_learning
         )
         self.deception_engine = DeceptionEngine()
+
+        self.database = Database()
+        self.telemetry = TelemetryCollector(self.database)
 
     def _get_service(self, port: int) -> Optional[str]:
         service_map = {
@@ -344,6 +350,15 @@ class NetworkListener:
                 evidences = self.rule_engine.process_event(event)
                 state = self.attacker_tracker.update_from_event(event)
 
+                try:
+                    self.telemetry.record_event(event)
+
+                    for evidence in evidences:
+                        self.telemetry.record_detection(evidence)
+
+                except Exception as exc:
+                    print(f"Telemetry recording error: {exc}")
+
                 for evidence in evidences:
                     state = self.attacker_tracker.update_from_detection(
                         evidence
@@ -361,6 +376,11 @@ class NetworkListener:
                         attacker_id=event.source_ip,
                         timestamp=event.timestamp,
                     )
+
+                try:
+                    self.telemetry.record_attacker_state(state)
+                except Exception as exc:
+                    print(f"Telemetry state error: {exc}")
 
                 stage = classify_stage(state)
                 #action = self.policy.select(stage)
@@ -390,6 +410,16 @@ class NetworkListener:
                                 honeytoken_status=honeytoken_status,
                             )
                         )
+                        try:
+                            self.telemetry.record_response(
+                                source_ip=event.source_ip,
+                                connection_id=event.connection_id,
+                                action=action,
+                                timestamp=event.timestamp,
+                            )
+                        except Exception as exc:
+                            print(f"Telemetry response error: {exc}")
+                            
                     else:
                         print(
                             "Response queue unavailable for "
