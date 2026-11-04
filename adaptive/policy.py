@@ -61,6 +61,7 @@ class RuleBasePolicy:
             reward=reward,
             next_state=next_q_state
         )
+        self.q_learning.print_q_table()  # In bảng Q-table sau khi cập nhật
 
     def _store_experience(
         self,

@@ -89,9 +89,11 @@ class DeceptionEngine:
             "PATH_TRAVERSAL" in rule_names
             or "/etc/passwd" in text
             or "/etc/shadow" in text
+            or "/var/www/html/.env" in text
         ):
             return self.honeytoken_manager.get_path_traversal_response(
-                payload
+                payload,
+                source_ip=source_ip,
             )
 
         if (

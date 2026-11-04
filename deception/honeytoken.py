@@ -51,14 +51,14 @@ class HoneytokenManager:
         ]
 
         self.decoy_passwords = [
-            "AdminBackup!2026",
-            "RootAccess!2026",
-            "DbService!2026",
-            "BackupVault!2026",
-            "ServiceAdmin!2026",
-            "InternalDb!2026",
-            "WebPanel!2026",
-            "SystemBackup!2026",
+            "Admin",
+            "password1",
+            "Admin@123",
+            "admin123",
+            "password",
+            "qwerty",
+            "123456",
+            "Pass@123",
         ]
 
         self.sql_injection_responses = {
@@ -100,8 +100,7 @@ class HoneytokenManager:
                 b"/nonexistent:/bin/false\n"
             ),
             "/etc/shadow": (
-                b"root:$6$FAKE_SALT$FAKE_HASH:20000:"
-                b"0:99999:7:::\n"
+                b"root:!:20000:0:99999:7:::\n"
                 b"www-data:!:20000:0:99999:7:::\n"
                 b"mysql:!:20000:0:99999:7:::\n"
             ),
@@ -200,7 +199,7 @@ class HoneytokenManager:
 
         return self.command_injection_responses["default"]
 
-    def get_path_traversal_response(self, payload: bytes) -> bytes:
+    def get_path_traversal_response(self, payload: bytes, source_ip: str) -> bytes:
         text = self._decode_payload(payload).replace("\\", "/")
 
         if "/etc/shadow" in text:
@@ -208,6 +207,16 @@ class HoneytokenManager:
 
         if "/etc/passwd" in text:
             return self.path_traversal_responses["/etc/passwd"]
+
+        if "/var/www/html/.env" in text:
+            credential = self.get_credentials_for_attacker(source_ip)
+
+            return (
+                b"APP_ENV=production\n"
+                b"FTP_HOST=127.0.0.1\n"
+                + f"FTP_USERNAME={credential.username}\n".encode()
+                + f"FTP_PASSWORD={credential.password}\n".encode()
+            )
 
         return self.path_traversal_responses["default"]
 

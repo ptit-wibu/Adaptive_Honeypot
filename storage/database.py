@@ -22,15 +22,22 @@ class Database:
 
     @contextmanager
     def _connect(self):
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(
+            self.db_path,
+            timeout=30
+        )
         conn.row_factory = sqlite3.Row
 
         try:
+            conn.execute("PRAGMA busy_timeout = 30000")
+
             yield conn
             conn.commit()
+
         except Exception:
             conn.rollback()
             raise
+
         finally:
             conn.close()
 
@@ -46,6 +53,9 @@ class Database:
 
     def initialize(self):
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS network_events (
                     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
