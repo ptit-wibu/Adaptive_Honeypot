@@ -93,6 +93,33 @@ class NetworkListener:
         self.database = Database()
         self.telemetry = TelemetryCollector(self.database)
 
+        # Một queue và một thread duy nhất chuyên ghi Telemetry.
+        self.telemetry_queue = queue.Queue()
+        self.telemetry_thread = None
+
+    def _submit_telemetry(self, method_name, *args, **kwargs) -> None:
+        """Đưa một thao tác ghi Telemetry vào queue, không ghi DB tại đây."""
+        self.telemetry_queue.put((method_name, args, kwargs))
+
+    def _telemetry_worker(self) -> None:
+        """Tiêu thụ tuần tự các yêu cầu ghi Telemetry."""
+        while True:
+            task = self.telemetry_queue.get()
+
+            try:
+                if task is None:
+                    break
+
+                method_name, args, kwargs = task
+                method = getattr(self.telemetry, method_name)
+                method(*args, **kwargs)
+
+            except Exception as exc:
+                print(f"Telemetry recording error: {exc}")
+
+            finally:
+                self.telemetry_queue.task_done()
+
     def _get_service(self, port: int) -> Optional[str]:
         service_map = {
             21: "FTP",
@@ -365,14 +392,10 @@ class NetworkListener:
                 evidences = self.rule_engine.process_event(event)
                 state = self.attacker_tracker.update_from_event(event)
 
-                try:
-                    self.telemetry.record_event(event)
+                self._submit_telemetry("record_event", event)
 
-                    for evidence in evidences:
-                        self.telemetry.record_detection(evidence)
-
-                except Exception as exc:
-                    print(f"Telemetry recording error: {exc}")
+                for evidence in evidences:
+                    self._submit_telemetry("record_detection", evidence)
 
                 for evidence in evidences:
                     state = self.attacker_tracker.update_from_detection(
@@ -412,10 +435,7 @@ class NetworkListener:
                         print(f"Telemetry recording error: {exc}")
                     state = self.attacker_tracker.update_from_detection(cross_layer_evidence)
 
-                try:
-                    self.telemetry.record_attacker_state(state)
-                except Exception as exc:
-                    print(f"Telemetry state error: {exc}")
+                self._submit_telemetry("record_attacker_state", state)
 
                 stage = classify_stage(state)
                 #action = self.policy.select(stage)
@@ -445,15 +465,13 @@ class NetworkListener:
                                 honeytoken_status=honeytoken_status,
                             )
                         )
-                        try:
-                            self.telemetry.record_response(
-                                source_ip=event.source_ip,
-                                connection_id=event.connection_id,
-                                action=action,
-                                timestamp=event.timestamp,
-                            )
-                        except Exception as exc:
-                            print(f"Telemetry response error: {exc}")
+                        self._submit_telemetry(
+                            "record_response",
+                            source_ip=event.source_ip,
+                            connection_id=event.connection_id,
+                            action=action,
+                            timestamp=event.timestamp,
+                        )
                             
                     else:
                         print(
@@ -518,6 +536,15 @@ class NetworkListener:
             return
 
         self.is_listening = True
+
+        # Khởi động Telemetry trước Detection để queue luôn có consumer.
+        self.telemetry_thread = threading.Thread(
+            target=self._telemetry_worker,
+            name="TelemetryWorker",
+            daemon=False,
+        )
+        self.telemetry_thread.start()
+        print("Telemetry worker started.")
 
         self.detection_thread = threading.Thread(
             target=self._detection_worker,
@@ -647,6 +674,19 @@ class NetworkListener:
             and self.detection_thread.is_alive()
         ):
             self.detection_thread.join()
+
+        # Detection đã dừng và không còn producer; gửi sentinel để worker
+        # ghi hết các task còn lại rồi kết thúc.
+        if self.telemetry_thread is not None:
+            self.telemetry_queue.put(None)
+
+            if (
+                self.telemetry_thread is not current_thread
+                and self.telemetry_thread.is_alive()
+            ):
+                self.telemetry_thread.join()
+
+            self.telemetry_thread = None
 
         with self.thread_lock:
             self.worker_threads.clear()

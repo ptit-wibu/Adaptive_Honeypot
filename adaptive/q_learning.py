@@ -149,3 +149,18 @@ class QLearning:
         )
 
         return new_q
+
+    def print_q_table(self):
+        print("\n========== Q-LEARNING TABLE ==========")
+
+        if not self.q_table:
+            print("Q-table is empty.")
+            return
+
+        for state, actions in self.q_table.items():
+            print(f"\nState: {state}")
+
+            for action, value in actions.items():
+                print(f"  {action.value:<25} Q-value: {value:.4f}")
+
+        print("\n======================================")

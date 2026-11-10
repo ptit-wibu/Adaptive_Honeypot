@@ -373,7 +373,7 @@ class CommandInjectionRule(BaseRule):
                 r"(?:;|\|\||&&|\||&)\s*[A-Za-z0-9_.-]+", #command chaining
                 r"\$\([^)]{1,}\)", #command substitution
                 r"`[^`]{1,}`", #command substitution 
-                r"\s*(?:>>|>|<)\s*[A-Za-z0-9_./\\-]+", #redirection
+                #r"\s+(?:>>|>|<)\s*[A-Za-z0-9_./\\-]+", #redirection
                 r"%3b\s*[A-Za-z0-9_.-]+", #encoded command chaining
                 #r"\b(?:cat|id|whoami|uname|pwd|ls|find|grep|awk|sed|curl|wget)\b",
                 #r"\b(?:cmd|powershell|whoami|ipconfig|systeminfo|tasklist)\b"
