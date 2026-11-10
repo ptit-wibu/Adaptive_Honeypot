@@ -36,4 +36,6 @@ monitored_apis:
   - /windows/win.ini
   - /win.ini
   - /boot.ini
+  - /.env
+  - /var/www/html/.env
 

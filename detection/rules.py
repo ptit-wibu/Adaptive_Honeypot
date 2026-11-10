@@ -328,6 +328,7 @@ class PathTraversalRule(BaseRule):
                 r"%252e%252e%255c",
                 r"/etc/(?:passwd|shadow|hosts|issue|group)",
                 r"[A-Za-z]:[\\/](?:Windows|WinNT|WIN32)[\\/](?:System32|repair|debug|boot\.ini)",
+                r"(?:\.env|/var/www/html/\.env)",
             ]
         self.traversal_patterns = traversal_patterns
         self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in traversal_patterns]

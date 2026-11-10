@@ -422,8 +422,30 @@ class HoneytokenManager:
 
         return self.command_injection_responses["default"]
 
-    def get_path_traversal_response(self, payload: bytes) -> bytes:
+    def get_path_traversal_response(self, payload: bytes, source_ip: str = "127.0.0.1") -> bytes:
         text = self._decode_payload(payload).replace("\\", "/")
+
+        if ".env" in text:
+            credential = self.get_credentials_for_attacker(source_ip or "127.0.0.1")
+            return (
+                f"# Environment Configuration - NexStore Production\n"
+                f"APP_NAME=NexStore\n"
+                f"APP_ENV=production\n"
+                f"APP_KEY=base64:FakeKeyForHoneypotDecoy2026=\n"
+                f"APP_DEBUG=false\n\n"
+                f"# Database Credentials\n"
+                f"DB_CONNECTION=mysql\n"
+                f"DB_HOST=127.0.0.1\n"
+                f"DB_PORT=3306\n"
+                f"DB_DATABASE=nexstore_db\n"
+                f"DB_USERNAME=app_nexstore\n"
+                f"DB_PASSWORD=NexStoreSecretPass!2026\n\n"
+                f"# Infrastructure Management\n"
+                f"FTP_HOST=127.0.0.1\n"
+                f"FTP_PORT=21\n"
+                f"FTP_USERNAME={credential.username}\n"
+                f"FTP_PASSWORD={credential.password}\n"
+            ).encode("utf-8")
 
         if "/etc/shadow" in text:
             return self.path_traversal_responses["/etc/shadow"]
