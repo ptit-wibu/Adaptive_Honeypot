@@ -14,6 +14,7 @@ EXPLOIT_BEHAVIORS = {
     "XSS_ATTACK",
     "PATH_TRAVERSAL",
     "COMMAND_INJECTION",
+    "CROSS_LAYER_HONEYTOKEN_USED",
 }
 
 def classify_stage(state: AttackerState) -> AttackStage:
@@ -31,7 +32,7 @@ def classify_stage(state: AttackerState) -> AttackStage:
     if "BRUTE_FORCE" in behaviors:
         return AttackStage.INITIAL_ACCESS
 
-    if "PORT_SCAN" in behaviors:
+    if "PORT_SCAN" in behaviors or "WEB_RECONNAISSANCE" in behaviors:
         return AttackStage.RECONNAISSANCE
 
     return AttackStage.UNKNOWN

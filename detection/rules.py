@@ -223,7 +223,10 @@ class SQLInjectionRule(BaseRule):
                 r"WAITFOR\s+DELAY\s+'[0-9:]+'",
                 r"pg_sleep\([0-9]+\)",
                 r"SLEEP\([0-9]+\)",
-                #r"EXEC(?:\s|\+)+(?:s|x)p_execute",
+                r"information_schema\.(?:tables|columns|schemata)",
+                r"(?:@@version|version\(\)|database\(\)|schema\(\))",
+                r"\bSELECT\b[\s\S]*?\bFROM\b",
+                r"(?:\bOR\b|\bAND\b)\s+\d+\s*=\s*\d+",
             ]
         self.sql_patterns = sql_patterns
         self.regex_patterns = [re.compile(pattern, re.IGNORECASE) for pattern in sql_patterns]

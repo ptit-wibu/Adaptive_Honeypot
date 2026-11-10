@@ -89,13 +89,13 @@ class AttackerTracker:
             "details": evidence.details.copy()
         })
 
-        if behavior == "PORT_SCAN":
+        if behavior in ("PORT_SCAN", "WEB_RECONNAISSANCE"):
             attacker_state.scan_count += 1
 
         elif behavior == "BRUTE_FORCE":
             attacker_state.brute_force_count += 1
 
-        elif behavior in ["SQL_INJECTION", "XSS_ATTACK", "PATH_TRAVERSAL", "COMMAND_INJECTION"]:
+        elif behavior in ("SQL_INJECTION", "XSS_ATTACK", "PATH_TRAVERSAL", "COMMAND_INJECTION", "CROSS_LAYER_HONEYTOKEN_USED"):
             attacker_state.exploit_count += 1
 
         return attacker_state

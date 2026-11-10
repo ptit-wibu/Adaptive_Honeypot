@@ -11,12 +11,13 @@ from detection.rules import DetectionEvidence
 from attacker.state import AttackerState
 from adaptive.action import AdaptiveAction
 from contextlib import contextmanager
+from config.settings import settings
 
 class Database:
-    def __init__(self, db_path: str = "data/honeypot.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: str | None = None):
+        self.db_path = db_path or settings.storage.database_path
 
-        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
 
         self.initialize()
 
@@ -105,6 +106,18 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_responses_source_ip
                 ON adaptive_responses(source_ip);
+
+                CREATE TABLE IF NOT EXISTS honeytokens (
+                    token_id TEXT PRIMARY KEY,
+                    source_ip TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    password TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    triggered INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_honeytokens_user_pass
+                ON honeytokens(username, password);
             """)
 
     def save_network_event(self, event: NetworkEvent) -> int:
@@ -263,3 +276,46 @@ class Database:
             )
 
             return result
+
+    def save_honeytoken(
+        self,
+        token_id: str,
+        source_ip: str,
+        username: str,
+        password: str,
+        created_at: datetime | None = None,
+    ) -> None:
+        created_str = self._serialize_datetime(created_at or datetime.now())
+        with self._connect() as conn:
+            conn.execute("""
+                INSERT INTO honeytokens (
+                    token_id, source_ip, username, password, created_at, triggered
+                )
+                VALUES (?, ?, ?, ?, ?, 0)
+                ON CONFLICT(token_id) DO UPDATE SET
+                    username = excluded.username,
+                    password = excluded.password
+            """, (token_id, source_ip, username, password, created_str))
+
+    def get_honeytoken(self, username: str, password: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute("""
+                SELECT * FROM honeytokens
+                WHERE username = ? AND password = ?
+                LIMIT 1
+            """, (username, password)).fetchone()
+            return dict(row) if row else None
+
+    def mark_honeytoken_triggered(self, token_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("""
+                UPDATE honeytokens
+                SET triggered = 1
+                WHERE token_id = ?
+            """, (token_id,))
+
+    def get_all_honeytokens(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM honeytokens ORDER BY created_at DESC").fetchall()
+            return [dict(r) for r in rows]
+

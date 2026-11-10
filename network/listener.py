@@ -39,12 +39,29 @@ class NetworkListener:
 
         self.database_ghost_ports = list(network_config.database_ghost_ports)
         self.infrastructure_ghost_ports = list(network_config.infrastructure_ghost_ports)
-        selected_database_ports = set(random.sample(self.database_ghost_ports,network_config.selected_database_ports))
-        selected_infrastructure_ports = set(random.sample(self.infrastructure_ghost_ports,network_config.selected_infrastructure_ports))
-
-        random_ghost_ports = set(random.sample(range(network_config.random_ghost_port_min,network_config.random_ghost_port_max + 1),network_config.random_ghost_port_count))
-
-        self.ghost_ports = (selected_database_ports| selected_infrastructure_ports| random_ghost_ports)
+        if network_config.enable_ghost_ports:
+            selected_database_ports = set(random.sample(
+                self.database_ghost_ports,
+                network_config.selected_database_ports,
+            ))
+            selected_infrastructure_ports = set(random.sample(
+                self.infrastructure_ghost_ports,
+                network_config.selected_infrastructure_ports,
+            ))
+            random_ghost_ports = set(random.sample(
+                range(
+                    network_config.random_ghost_port_min,
+                    network_config.random_ghost_port_max + 1,
+                ),
+                network_config.random_ghost_port_count,
+            ))
+            self.ghost_ports = (
+                selected_database_ports
+                | selected_infrastructure_ports
+                | random_ghost_ports
+            )
+        else:
+            self.ghost_ports = set()
 
         self.connection_counter = 0
         self.is_listening = False
@@ -80,8 +97,6 @@ class NetworkListener:
         service_map = {
             21: "FTP",
             22: "SSH",
-            80: "HTTP",
-            443: "HTTP",
         }
         return service_map.get(port)
 
@@ -364,9 +379,10 @@ class NetworkListener:
                         evidence
                     )
 
+                service_name = self._get_service(event.destination_port) or "UNKNOWN"
                 honeytoken_status = self.deception_engine.process_honeytoken_interaction(
                     source_ip=event.source_ip,
-                    service=self._get_service(event.destination_port) or "UNKNOWN",
+                    service=service_name,
                     connection_id=event.connection_id,
                     payload=event.payload,
                 )
@@ -376,6 +392,25 @@ class NetworkListener:
                         attacker_id=event.source_ip,
                         timestamp=event.timestamp,
                     )
+                    cross_layer_evidence = DetectionEvidence(
+                        rule_name="CROSS_LAYER_HONEYTOKEN_USED",
+                        severity=RuleSeverity.CRITICAL,
+                        source_ip=event.source_ip,
+                        timestamp=event.timestamp,
+                        connection_id=event.connection_id,
+                        details={
+                            "service": service_name,
+                            "destination_port": event.destination_port,
+                            "description": "Attacker successfully authenticated using honeytoken credential harvested from web layer",
+                            "context": f"CROSS_LAYER_CORRELATION: Web SQLi -> {service_name} Login",
+                        }
+                    )
+                    evidences.append(cross_layer_evidence)
+                    try:
+                        self.telemetry.record_detection(cross_layer_evidence)
+                    except Exception as exc:
+                        print(f"Telemetry recording error: {exc}")
+                    state = self.attacker_tracker.update_from_detection(cross_layer_evidence)
 
                 try:
                     self.telemetry.record_attacker_state(state)

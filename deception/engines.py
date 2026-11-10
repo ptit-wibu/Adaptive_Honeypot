@@ -85,6 +85,42 @@ class DeceptionEngine:
             for evidence in (evidences or [])
         }
 
+        # Uu tien kiem tra XSS va SQLi truoc Command Injection de tranh false-positive do ky tu '<', '>' trong HTML
+        if (
+            "XSS_ATTACK" in rule_names
+            or "<script" in text
+            or ("<img" in text and "onerror" in text)
+            or ("<svg" in text and "onload" in text)
+        ):
+            return self.honeytoken_manager.get_xss_response(payload)
+
+        if (
+            "SQL_INJECTION" in rule_names
+            or any(
+                marker in text
+                for marker in (
+                    "union select",
+                    "information_schema",
+                    "select user",
+                    "select username",
+                    "select password",
+                    "select passwd",
+                    "show databases",
+                    "sqlite_master",
+                    "version()",
+                    "@@version",
+                    "database()",
+                    "table_name",
+                    "column_name",
+                    "from users",
+                )
+            )
+        ):
+            return self.honeytoken_manager.get_sql_injection_response(
+                payload=payload,
+                source_ip=source_ip,
+            )
+
         if (
             "PATH_TRAVERSAL" in rule_names
             or "/etc/passwd" in text
@@ -110,35 +146,6 @@ class DeceptionEngine:
             return self.honeytoken_manager.get_command_injection_response(
                 payload
             )
-
-        if (
-            "SQL_INJECTION" in rule_names
-            or any(
-                marker in text
-                for marker in (
-                    "union select",
-                    "information_schema",
-                    "select user",
-                    "select username",
-                    "select password",
-                    "select passwd",
-                    "show databases",
-                    "sqlite_master",
-                )
-            )
-        ):
-            return self.honeytoken_manager.get_sql_injection_response(
-                payload=payload,
-                source_ip=source_ip,
-            )
-
-        if (
-            "XSS_ATTACK" in rule_names
-            or "<script" in text
-            or ("<img" in text and "onerror" in text)
-            or ("<svg" in text and "onload" in text)
-        ):
-            return self.honeytoken_manager.get_xss_response(payload)
 
         return None
 
@@ -281,3 +288,20 @@ class DeceptionEngine:
             source_ip=source_ip,
             connection_id=connection_id,
         )
+
+    def verify_honeytoken(
+        self,
+        username: str,
+        password: str,
+        source_ip: str = "",
+        service: str = "FTP",
+        connection_id: Optional[str] = None,
+    ):
+        return self.honeytoken_manager.verify_honeytoken_usage(
+            username=username,
+            password=password,
+            source_ip=source_ip,
+            service=service,
+            connection_id=connection_id,
+        )
+

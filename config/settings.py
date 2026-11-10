@@ -1,5 +1,24 @@
 
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
+
+CORE_DIR = Path(__file__).resolve().parent.parent
+
+def _resolve_database_path() -> str:
+    local_db = CORE_DIR / "data" / "honeypot.db"
+    if local_db.exists():
+        return str(local_db)
+    parent_db = CORE_DIR.parent / "data" / "honeypot.db"
+    if parent_db.exists():
+        return str(parent_db)
+    return str(local_db)
+
+@dataclass
+class StorageSettings:
+    """Storage and Database configuration."""
+    database_path: str = _resolve_database_path()
+
 
 @dataclass
 class AdaptiveSettings:
@@ -13,7 +32,7 @@ class NetworkSettings:
 
     host: str = "0.0.0.0"
 
-    service_ports: tuple[int, ...] = (21, 22, 80, 443)
+    service_ports: tuple[int, ...] = (21, 22)
 
     database_ghost_ports: tuple[int, ...] = (
         1433, 1521, 3306, 5432, 6379, 27017
@@ -25,6 +44,10 @@ class NetworkSettings:
 
     selected_database_ports: int = 2
     selected_infrastructure_ports: int = 2
+
+    # Ghost services are useful for explicit scan simulations, but the
+    # production listener should only bind the real FTP/SSH service ports.
+    enable_ghost_ports: bool = False
 
     random_ghost_port_count: int = 10
     random_ghost_port_min: int = 1024
@@ -68,6 +91,7 @@ class Settings:
     network: NetworkSettings = field(default_factory=NetworkSettings)
     detection: DetectionSettings = field(default_factory=DetectionSettings)
     adaptive: AdaptiveSettings = field(default_factory=AdaptiveSettings)
+    storage: StorageSettings = field(default_factory=StorageSettings)
 
 
 # Global application settings instance

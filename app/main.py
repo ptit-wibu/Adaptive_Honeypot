@@ -1,6 +1,10 @@
-
+import os
 import sys
 import threading
+
+CORE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if CORE_DIR not in sys.path:
+    sys.path.insert(0, CORE_DIR)
 
 from network.listener import NetworkListener
 

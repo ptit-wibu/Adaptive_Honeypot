@@ -1,0 +1,39 @@
+# ==============================================================================
+# CẤU HÌNH BẪY MẠNG WEB (HONEYPOT RULES CONFIGURATION)
+# ==============================================================================
+# Hướng dẫn khi muốn thay đổi hoặc clone một trang web mới:
+# 1. gateway_port: Cổng mạng mà Web Honeypot sẽ lắng nghe (mặc định 8080).
+# 2. monitored_apis: Danh sách các URL bẫy mà bạn muốn Honeypot giám sát.
+#    Cách tìm: Mở file HTML của web mới, tìm thuộc tính action="..." của <form>
+#    rồi điền các đường dẫn đó vào danh sách bên dưới.
+# ==============================================================================
+
+# Cổng lắng nghe chính của Web Honeypot
+gateway_port: 8080
+
+# Danh sách các đường dẫn bẫy kẻ tấn công:
+monitored_apis:
+  # 1. Bẫy form Đăng nhập (Phát hiện Brute-force mật khẩu & SQL Injection Auth)
+  - /api/v1/auth/login
+
+  # 2. Bẫy ô Tìm kiếm (Phát hiện SQL Injection lấy dữ liệu & XSS Attack)
+  - /api/v1/products/search
+
+  # 3. Bẫy form Tải tài liệu (Phát hiện Malicious File Upload)
+  - /api/v1/documents/upload
+
+  # 4. Bẫy rà quét Webshell (Phát hiện Command Injection & RCE)
+  - /uploads/shell.php
+
+  # 5. Bẫy tải & xem tài liệu hệ thống (Phát hiện Path Traversal / LFI qua tham số)
+  - /api/v1/documents/download
+  - /api/v1/documents/view
+
+  # 6. Bẫy truy cập trực tiếp file hệ thống (Phát hiện LFI trực tiếp / Trình duyệt chuẩn hóa URL)
+  - /etc/passwd
+  - /etc/shadow
+  - /etc/hosts
+  - /windows/win.ini
+  - /win.ini
+  - /boot.ini
+
