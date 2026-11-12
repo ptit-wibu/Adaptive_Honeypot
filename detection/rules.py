@@ -191,7 +191,7 @@ class BruteForceRule(BaseRule):
         event: NetworkEvent,
         history: AttackerHistory
     ) -> DetectionEvidence | None:
-        authentication_ports = [21,22]
+        authentication_ports = [21,22,80,443]
         current_time = event.timestamp
         recent_attempts = [(timestamp, port) for timestamp, port in history.port_events
         if (current_time - timestamp).total_seconds() <= self.time_window and port in authentication_ports]
