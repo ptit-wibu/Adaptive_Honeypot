@@ -20,6 +20,17 @@ class ServiceSimulator:
                     b"<html><body>Request processed.</body></html>",
                     b"<html><body>Service temporarily unavailable.</body></html>",
                 ],
+                "GUIDED": [
+                    b"<html><body>"
+                    b"<h1>Request Received</h1>"
+                    b"<p>You may explore the available resources.</p>"
+                    b"</body></html>",
+
+                    b"<html><body>"
+                    b"<h1>Service Ready</h1>"
+                    b"<p>Please select an available operation.</p>"
+                    b"</body></html>",
+                ],
             },
             "FTP": {
                 "USER": [
@@ -41,6 +52,8 @@ class ServiceSimulator:
                     b"SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n",
                 ],
             },
+
+
         }
 
         self.assigned_responses: dict[
@@ -282,6 +295,31 @@ class ServiceSimulator:
 
         return None
 
+    def build_guided_ftp_response(self, payload: bytes) -> bytes:
+        if not isinstance(payload, bytes):
+            raise TypeError("Payload must be bytes.")
+
+        command_line = payload.strip()
+        command = (
+            command_line.split(maxsplit=1)[0].upper()
+            if command_line
+            else b""
+        )
+
+        if command == b"USER":
+            return b"331 Please provide your password\r\n"
+
+        if command == b"PASS":
+            return b"530 Authentication failed\r\n"
+
+        if command in (b"FEAT", b"SYST", b"NOOP"):
+            return self.build_ftp_protocol_response(payload)
+
+        return (
+            b"200 Request received. "
+            b"Available commands: FEAT, SYST, NOOP\r\n"
+        )
+
     def build_response(
         self,
         instruction: Any,
@@ -297,10 +335,11 @@ class ServiceSimulator:
         if action not in (
             AdaptiveAction.NORMAL,
             AdaptiveAction.VULNERABLE_SERVICE,
+            AdaptiveAction.GUIDED_RESPONSE,
         ):
             raise ValueError(
-                "ServiceSimulator only handles NORMAL or "
-                "VULNERABLE_SERVICE."
+                "ServiceSimulator only handles NORMAL, "
+                "VULNERABLE_SERVICE or GUIDED_RESPONSE."
             )
 
         if not isinstance(metadata, dict):
@@ -328,20 +367,34 @@ class ServiceSimulator:
         if service_key not in self.responses:
             raise ValueError(f"Unsupported service: {service}")
 
-        if service_key == "FTP":
-            return self.build_ftp_protocol_response(payload)
+        # GUIDED_RESPONSE
+        if action == AdaptiveAction.GUIDED_RESPONSE:
+            if service_key == "FTP":
+                return self.build_guided_ftp_response(payload)
 
-        if action == AdaptiveAction.VULNERABLE_SERVICE:
+            scenario = "GUIDED"
+
+        # VULNERABLE_SERVICE    
+        elif action == AdaptiveAction.VULNERABLE_SERVICE:
+            if service_key == "FTP":
+                return self.build_ftp_protocol_response(payload)
+
             if service_key == "HTTP":
                 simulated = self._get_post_exploitation_response(
                     source_ip=source_ip,
                     payload=payload,
                 )
+
                 if simulated is not None:
                     return self._build_http_response(simulated)
 
             scenario = "DEFAULT"
+
+        # NORMAL
         else:
+            if service_key == "FTP":
+                return self.build_ftp_protocol_response(payload)
+
             scenario = "NORMAL"
 
         variants = self.responses[service_key]

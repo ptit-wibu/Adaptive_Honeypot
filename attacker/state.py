@@ -26,7 +26,8 @@ class AttackerState:
     honeytoken_triggered: bool = False
 
     seen_connection_ids: set[str] = field(default_factory=set) #hỗ trợ theo dõi các connection_id đã thấy để tránh trùng lặp trong việc ghi nhận sự kiện
-
+    current_stage: str = "UNKNOWN"
+    
     def __post_init__(self) -> None:
         if self.last_seen is None:
             self.last_seen = self.first_seen

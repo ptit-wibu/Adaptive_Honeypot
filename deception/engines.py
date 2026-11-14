@@ -67,6 +67,20 @@ class DeceptionEngine:
                 response_type="HONEYTOKEN_DECEPTION",
             )
 
+        if action == AdaptiveAction.TEMPORARY_BANNER:
+            return DeceptionInstruction(
+                action=action,
+                response_type="TEMPORARY_BANNER",
+                metadata={"disclose_service_details": False},
+            )
+
+        if action == AdaptiveAction.GUIDED_RESPONSE:
+            return DeceptionInstruction(
+                action=action,
+                response_type="GUIDED_RESPONSE",
+                metadata={"guidance_level": "GENERAL"},
+            )
+
         raise ValueError(f"Unsupported Action {action}")
 
     def _build_honeytoken_response(
@@ -168,6 +182,11 @@ class DeceptionEngine:
         service = service.strip().upper()
         action = instruction.action
 
+        if not isinstance(action, AdaptiveAction):
+            raise TypeError(
+                "Instruction action must be an AdaptiveAction."
+            )
+
         if action == AdaptiveAction.SLOW_RESPONSE:
             delay_ms = instruction.delay_ms
 
@@ -246,6 +265,22 @@ class DeceptionEngine:
 
             return self._build_honeytoken_response(
                 source_ip=source_ip,
+                payload=payload,
+                evidences=evidences,
+            )
+
+        if action == AdaptiveAction.TEMPORARY_BANNER:
+            return self.banner_provider.build_response(
+                instruction=instruction,
+                source_ip=source_ip,
+                service=service,
+            )
+
+        if action == AdaptiveAction.GUIDED_RESPONSE:
+            return self.service_simulator.build_response(
+                instruction=instruction,
+                source_ip=source_ip,
+                service=service,
                 payload=payload,
                 evidences=evidences,
             )

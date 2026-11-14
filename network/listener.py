@@ -406,7 +406,7 @@ class NetworkListener:
                 #action = self.policy.select(stage)
                 action = None
 
-                if event.payload != b"":
+                if event.payload != b"" or settings.adaptive.enable_q_learning:
                     action = self.policy.select(stage, state)
                     # print("\n===== Q-TABLE =====")
                     # for q_state, actions in self.q_learning.q_table.items():
@@ -415,29 +415,31 @@ class NetworkListener:
                     #         print(f"  {q_action.name}: {q_value:.4f}")
 
                     # print("Epsilon:", self.q_learning.epsilon)
-                    instruction = self.deception_engine.translate(action)
+                    if event.payload != b"":
+                        instruction = self.deception_engine.translate(action)
 
-                    response_queue = self._get_response_queue(
-                        event.connection_id
-                    )
+                        response_queue = self._get_response_queue(
+                            event.connection_id
+                        )
 
-                    if response_queue is not None:
-                        response_queue.put(
-                            PendingResponse(
-                                event=event,
-                                instruction=instruction,
-                                evidences=evidences,
-                                honeytoken_status=honeytoken_status,
+                        if response_queue is not None:
+                            response_queue.put(
+                                PendingResponse(
+                                    event=event,
+                                    instruction=instruction,
+                                    evidences=evidences,
+                                    honeytoken_status=honeytoken_status,
+                                )
                             )
-                        )
-                        self._submit_telemetry(
-                            "record_response",
-                            source_ip=event.source_ip,
-                            connection_id=event.connection_id,
-                            action=action,
-                            timestamp=event.timestamp,
-                        )
-                            
+
+                            self._submit_telemetry(
+                                "record_response",
+                                source_ip=event.source_ip,
+                                connection_id=event.connection_id,
+                                action=action,
+                                timestamp=event.timestamp,
+                            )
+                                                
                     else:
                         print(
                             "Response queue unavailable for "

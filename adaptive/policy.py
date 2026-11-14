@@ -109,11 +109,15 @@ class RuleBasePolicy:
             return rule_action
 
         # 4. Không có detection thì NORMAL
-        if not state.behavior_history:
-            return AdaptiveAction.NORMAL
+        # if not state.behavior_history:
+        #     return AdaptiveAction.NORMAL
 
         # 5. Không học từ benign crawler
-        latest_behavior = state.behavior_history[-1].get("behavior")
+        latest_behavior = (
+            state.behavior_history[-1].get("behavior")
+            if state.behavior_history
+            else "OTHER"
+        )
 
         if latest_behavior == "BENIGN_BOT_CRAWLER":
             return AdaptiveAction.NORMAL

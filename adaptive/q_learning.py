@@ -8,7 +8,11 @@ from attacker.state import AttackerState
 
 
 class QLearning:
-    ACTIONS = list(AdaptiveAction)
+    ACTIONS = [
+        AdaptiveAction.NORMAL,
+        AdaptiveAction.TEMPORARY_BANNER,
+        AdaptiveAction.GUIDED_RESPONSE,
+    ]
 
     def __init__(
         self,
