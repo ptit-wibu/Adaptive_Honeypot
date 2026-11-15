@@ -15,6 +15,7 @@ EXPLOIT_BEHAVIORS = {
     "PATH_TRAVERSAL",
     "COMMAND_INJECTION",
     "CROSS_LAYER_HONEYTOKEN_USED",
+    "SENSITIVE_FILE_ACCESS",
 }
 
 def classify_stage(state: AttackerState) -> AttackStage:
@@ -23,7 +24,7 @@ def classify_stage(state: AttackerState) -> AttackStage:
         for behavior in state.behaviors
     }
 
-    if state.honeytoken_triggered:
+    if state.honeytoken_triggered or "DATA_EXFILTRATION" in behaviors:
         return AttackStage.POST_EXPLOITATION
 
     if behaviors & EXPLOIT_BEHAVIORS:
@@ -32,9 +33,7 @@ def classify_stage(state: AttackerState) -> AttackStage:
     if "BRUTE_FORCE" in behaviors:
         return AttackStage.INITIAL_ACCESS
 
-    if "PORT_SCAN" in behaviors or "WEB_RECONNAISSANCE" in behaviors:
+    if "PORT_SCAN" in behaviors or "WEB_RECONNAISSANCE" in behaviors or "FILE_DISCOVERY" in behaviors:
         return AttackStage.RECONNAISSANCE
 
     return AttackStage.UNKNOWN
-
-    

@@ -79,6 +79,20 @@ class AttackerTracker:
             attacker_state.last_seen = evidence.timestamp
 
         behavior = evidence.rule_name.upper()
+        # A response may be reported by multiple pipeline steps. Count the
+        # scenario outcome once per request/resource, without duplicating the
+        # exploit counter if that request already produced an injection rule.
+        prior_same_request = [
+            item for item in attacker_state.behavior_history
+            if evidence.connection_id and item["connection_id"] == evidence.connection_id
+        ]
+        if behavior == "DATA_EXFILTRATION" and any(
+            item["behavior"] == behavior
+            and item["details"].get("scenario_id") == evidence.details.get("scenario_id")
+            and item["details"].get("resource") == evidence.details.get("resource")
+            for item in prior_same_request
+        ):
+            return attacker_state
         attacker_state.behaviors.add(behavior)
 
         attacker_state.behavior_history.append({
@@ -96,6 +110,12 @@ class AttackerTracker:
             attacker_state.brute_force_count += 1
 
         elif behavior in ("SQL_INJECTION", "XSS_ATTACK", "PATH_TRAVERSAL", "COMMAND_INJECTION", "CROSS_LAYER_HONEYTOKEN_USED"):
+            attacker_state.exploit_count += 1
+
+        elif behavior == "DATA_EXFILTRATION" and not any(
+            item["behavior"] in {"SQL_INJECTION", "XSS_ATTACK", "PATH_TRAVERSAL", "COMMAND_INJECTION", "CROSS_LAYER_HONEYTOKEN_USED", "DATA_EXFILTRATION"}
+            for item in prior_same_request
+        ):
             attacker_state.exploit_count += 1
 
         return attacker_state

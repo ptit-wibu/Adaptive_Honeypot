@@ -1,15 +1,16 @@
 """Standalone web honeypot serving NexStore and monitored API decoys."""
 
+from config.decoy_world import decoy_world
+
 import json
 import os
 import time
 import uuid
 import yaml
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, request
 from werkzeug.serving import WSGIRequestHandler
 
-from decoy_web.app import PRODUCTS
 from honey_adapter import HoneyWebAdapter
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -21,15 +22,13 @@ with open(CONFIG_FILE, "r", encoding="utf-8") as config_file:
 MONITORED_APIS = set(config.get("monitored_apis", []))
 GATEWAY_PORT = config.get("gateway_port", 8080)
 
-app = Flask(
-    __name__,
-    template_folder=os.path.join(BASE_DIR, "decoy_web", "templates"),
-    static_folder=os.path.join(BASE_DIR, "decoy_web", "static"),
-)
+app = Flask(__name__, static_folder=None)
 adapter = HoneyWebAdapter()
+PRODUCTS = decoy_world.value('web.products')
+app.config['MAX_CONTENT_LENGTH'] = adapter.runtime.config['max_request_bytes']
 
 # Werkzeug development server override Server header duy nhat:
-WSGIRequestHandler.server_version = "nginx/1.24.0 (Ubuntu)"
+WSGIRequestHandler.server_version = decoy_world.value("web.server_header")
 WSGIRequestHandler.sys_version = ""
 
 
@@ -52,12 +51,7 @@ def log(*values):
 
 def is_monitored(path: str) -> bool:
     """Return whether path matches one of the configured monitored APIs."""
-    return any(path.startswith(api) or api in path for api in MONITORED_APIS)
-
-
-@app.route("/", methods=["GET"])
-def index():
-    return render_template("index.html")
+    return any(path == api or path.startswith(api.rstrip('/') + '/') for api in MONITORED_APIS)
 
 
 @app.route("/api/v1/products", methods=["GET"])
@@ -92,16 +86,17 @@ def handle_request(path):
         source_port=int(client_port or 0),
         destination_port=GATEWAY_PORT,
         is_monitored=is_path_monitored,
+        headers=dict(request.headers),
     )
-
-    if instruction.delay_ms > 0:
-        time.sleep(instruction.delay_ms / 1000.0)
 
     log(
         f"[Response] action={instruction.action.name}, "
         f"delay_ms={instruction.delay_ms}, status_code={status_code}"
     )
-    return Response(fake_body, status=status_code, content_type=content_type)
+    response = Response(fake_body, status=status_code, content_type=content_type,
+                        headers=instruction.metadata.get('http_headers', {}))
+    adapter.record_served(instruction)
+    return response
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ def _resolve_database_path() -> str:
 class StorageSettings:
     """Storage and Database configuration."""
     database_path: str = _resolve_database_path()
+    # None places the isolated decoy beside telemetry, also isolating test databases.
+    decoy_database_path: str | None = None
 
 
 @dataclass

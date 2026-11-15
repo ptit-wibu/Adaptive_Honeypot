@@ -1,3 +1,4 @@
+from config.decoy_world import decoy_world
 
 import datetime
 import queue
@@ -297,7 +298,7 @@ class NetworkListener:
 
 
                 if service == "FTP" and pending.honeytoken_status == "LOGIN_SUCCESS":
-                    response = b"230 User logged in successfully.\r\n"
+                    response = decoy_world.bytes_value('services.listener.230')
 
                 elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
                     response = self.deception_engine.build_ftp_post_login_response(
@@ -306,12 +307,11 @@ class NetworkListener:
 
                 elif service == "FTP" and pending.honeytoken_status == "RESTRICTED":
                     response = (
-                        b"550 Access denied. "
-                        b"No session privileges available.\r\n"
+                        decoy_world.bytes_value('services.listener.550')
                     )
 
                 elif service == "FTP" and pending.honeytoken_status == "QUIT":
-                    response = b"221 Goodbye.\r\n"
+                    response = decoy_world.bytes_value('services.listener.221')
 
                 else:
                     response = self.deception_engine.build_response(

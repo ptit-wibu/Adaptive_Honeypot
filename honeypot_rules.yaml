@@ -38,4 +38,9 @@ monitored_apis:
   - /boot.ini
   - /.env
   - /var/www/html/.env
+  # KB3: direct aliases and their catalog-backed exports.
+  - /backup.sql
+  - /exports
+  - /.git
+  - /config.php
 

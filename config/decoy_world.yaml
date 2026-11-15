@@ -1,0 +1,554 @@
+# Decoy content only; restart all processes after editing.
+# Database metadata and exports are generated from decoy_database.tables.
+version: 1
+decoy_database:
+  name: nexstore_db
+  version: 10.4.28-MariaDB-Ubuntu
+  current_user: app_nexstore@localhost
+  password: NexStoreSecretPass!2026
+  max_rows: 100
+  max_query_length: 8192
+  tables:
+    tbl_customers:
+      sensitive: true
+      columns:
+        customer_id: INTEGER
+        company_name: TEXT
+        contact_email: TEXT
+        tax_id: TEXT
+        contact_phone: TEXT
+      rows:
+      - customer_id: 1
+        company_name: An Phat Demo
+        contact_email: purchasing@anphat.example.test
+        tax_id: DEMO-001
+        contact_phone: DEMO-0900000001
+      - customer_id: 2
+        company_name: Binh Minh Demo
+        contact_email: purchasing@binhminh.example.test
+        tax_id: DEMO-002
+        contact_phone: DEMO-0900000002
+      - customer_id: 3
+        company_name: Thanh Cong Demo
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: DEMO-003
+        contact_phone: DEMO-0900000003
+      - customer_id: 4
+        company_name: Dong Nam Demo
+        contact_email: purchasing@dongnam.example.test
+        tax_id: DEMO-004
+        contact_phone: DEMO-0900000004
+    tbl_customer_orders:
+      sensitive: true
+      columns:
+        order_id: INTEGER
+        customer_id: INTEGER
+        contact_email: TEXT
+        tax_id: TEXT
+        contract_value: REAL
+        status: TEXT
+      rows:
+      - order_id: 1001
+        customer_id: 1
+        contact_email: purchasing@anphat.example.test
+        tax_id: DEMO-001
+        contract_value: 185000000
+        status: completed
+      - order_id: 1002
+        customer_id: 2
+        contact_email: purchasing@binhminh.example.test
+        tax_id: DEMO-002
+        contract_value: 72500000
+        status: completed
+      - order_id: 1003
+        customer_id: 3
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: DEMO-003
+        contract_value: 96000000
+        status: processing
+      - order_id: 1004
+        customer_id: 4
+        contact_email: purchasing@dongnam.example.test
+        tax_id: DEMO-004
+        contract_value: 112000000
+        status: completed
+      - order_id: 1005
+        customer_id: 1
+        contact_email: purchasing@anphat.example.test
+        tax_id: DEMO-001
+        contract_value: 370000000
+        status: processing
+      - order_id: 1006
+        customer_id: 2
+        contact_email: purchasing@binhminh.example.test
+        tax_id: DEMO-002
+        contract_value: 145000000
+        status: completed
+      - order_id: 1007
+        customer_id: 3
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: DEMO-003
+        contract_value: 192000000
+        status: completed
+      - order_id: 1008
+        customer_id: 4
+        contact_email: purchasing@dongnam.example.test
+        tax_id: DEMO-004
+        contract_value: 224000000
+        status: processing
+      - order_id: 1009
+        customer_id: 1
+        contact_email: purchasing@anphat.example.test
+        tax_id: DEMO-001
+        contract_value: 555000000
+        status: completed
+      - order_id: 1010
+        customer_id: 2
+        contact_email: purchasing@binhminh.example.test
+        tax_id: DEMO-002
+        contract_value: 217500000
+        status: processing
+      - order_id: 1011
+        customer_id: 3
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: DEMO-003
+        contract_value: 288000000
+        status: completed
+      - order_id: 1012
+        customer_id: 4
+        contact_email: purchasing@dongnam.example.test
+        tax_id: DEMO-004
+        contract_value: 336000000
+        status: completed
+    tbl_admin_credentials:
+      sensitive: true
+      columns:
+        id: INTEGER
+        username: TEXT
+        password: TEXT
+        role: TEXT
+      rows:
+      - id: 1
+        username:
+          $ref: honeytoken.static_credential.username
+        password:
+          $ref: honeytoken.static_credential.password
+        role: DatabaseOwner
+    tbl_system_settings:
+      sensitive: true
+      columns:
+        id: INTEGER
+        setting_key: TEXT
+        setting_value: TEXT
+      rows:
+      - id: 1
+        setting_key: PAYMENT_SECRET
+        setting_value: decoy-payment-secret-2026
+      - id: 2
+        setting_key: DB_PASSWORD
+        setting_value:
+          $ref: decoy_database.password
+      - id: 3
+        setting_key: DB_DATABASE
+        setting_value:
+          $ref: decoy_database.name
+      - id: 4
+        setting_key: CUSTOMER_EXPORT
+        setting_value: /var/www/html/exports/customers.csv
+      - id: 5
+        setting_key: BACKUP_FILE
+        setting_value: /var/www/html/backups/nexstore_backup.sql
+scenarios:
+  enabled: true
+  sql_search_paths:
+  - /api/v1/products/search
+  file_paths:
+  - /api/v1/documents/download
+  - /api/v1/documents/view
+  file_parameters:
+  - file
+  - path
+  max_request_bytes: 16384
+  max_response_bytes: 1048576
+honeytoken:
+  decoy_usernames:
+  - admin
+  - administrator
+  - root
+  - backup_admin
+  - db_admin
+  - service_account
+  - sys_backup
+  - web_admin
+  decoy_passwords:
+  - AdminBackup!2026
+  - RootAccess!2026
+  - DbService!2026
+  - BackupVault!2026
+  - ServiceAdmin!2026
+  - InternalDb!2026
+  - WebPanel!2026
+  - SystemBackup!2026
+  command_injection_responses:
+    whoami: |
+      www-data
+    id: |
+      uid=33(www-data) gid=33(www-data) groups=33(www-data)
+    pwd: |
+      /var/www/html
+    uname -a: |
+      Linux web-server 5.15.0 x86_64 GNU/Linux
+    cat /etc/passwd:
+      $ref: filesystem.files.passwd.content
+    default: |
+      Permission denied.
+  path_traversal_responses:
+    /etc/passwd:
+      $ref: filesystem.files.passwd.content
+    /etc/shadow:
+      $ref: filesystem.files.shadow.content
+    /etc/hosts:
+      $ref: filesystem.files.hosts.content
+    win.ini:
+      $ref: filesystem.files.win_ini.content
+    default: |
+      Permission denied.
+  xss_responses:
+    script_tag: Input received.
+    img_onerror: Image-event payload received.
+    svg_onload: SVG-event payload received.
+    default: Input received.
+  templates:
+    error:
+      status: error
+      code: 500
+      error: 'SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax near
+        ''${query_preview}'' at line 1'
+    extraction:
+      query: ${query}
+      total: 2
+      products:
+      - id: 1
+        name: ${username}
+        price: ${password}
+        description: 'User Role: SuperAdministrator'
+        category: System Account
+      - id: 2
+        name: ${static_username}
+        price: ${static_password}
+        description: 'User Role: DatabaseOwner'
+        category: System Account
+      records:
+      - id: 1
+        username: ${username}
+        password: ${password}
+        role: admin
+      - id: 2
+        username: ${static_username}
+        password: ${static_password}
+        role: DatabaseOwner
+      status: success
+    xss:
+      query: ${query}
+      total: 0
+      products: []
+  static_credential:
+    username: db_root
+    password: R00tP@ss#Secret
+    token_id: credential-static-dbroot
+filesystem:
+  working_directory: /var/www/html/uploads
+  directories:
+  - /var/www/html/uploads
+  - /var/www/html/backups
+  - /var/www/html/exports
+  - /var/www/html/.git
+  aliases:
+    /.env: /var/www/html/.env
+    /backup.sql: /var/www/html/backups/nexstore_backup.sql
+    /var/www/html/backup.sql: /var/www/html/backups/nexstore_backup.sql
+    /exports: /var/www/html/exports
+    /.git: /var/www/html/.git
+    /config.php: /var/www/html/config.php
+    /win.ini: /C:/Windows/win.ini
+    /windows/win.ini: /C:/Windows/win.ini
+  errors:
+    bad_request: Invalid file request.
+    not_found: File not found.
+    directory: Cannot download a directory.
+    denied: Permission denied.
+    method: Method not allowed.
+  env: |
+    # Environment Configuration - NexStore Production
+    APP_NAME=NexStore
+    APP_ENV=production
+    APP_KEY=base64:FakeKeyForHoneypotDecoy2026=
+    APP_DEBUG=false
+
+    # Database Credentials
+    DB_CONNECTION=mysql
+    DB_HOST=127.0.0.1
+    DB_PORT=3306
+    DB_DATABASE=${database_name}
+    DB_USERNAME=${database_user}
+    DB_PASSWORD=${database_password}
+    BACKUP_FILE=/var/www/html/backups/nexstore_backup.sql
+    CUSTOMER_EXPORT=/var/www/html/exports/customers.csv
+
+    # Infrastructure Management
+    FTP_HOST=127.0.0.1
+    FTP_PORT=21
+    FTP_USERNAME=${username}
+    FTP_PASSWORD=${password}
+  files:
+    env_file:
+      path: /var/www/html/.env
+      template_ref: filesystem.env
+      content_type: text/plain; charset=utf-8
+      sensitive: true
+    app_config:
+      path: /var/www/html/config.php
+      template: |
+        <?php
+        return ['database' => '${database_name}', 'env' => '/var/www/html/.env',
+                'backup' => '/var/www/html/backups/nexstore_backup.sql'];
+      content_type: text/plain; charset=utf-8
+    git_head:
+      path: /var/www/html/.git/HEAD
+      content: |
+        ref: refs/heads/main
+    git_config:
+      path: /var/www/html/.git/config
+      template: |
+        [core]
+          repositoryformatversion = 0
+          bare = false
+        [remote "origin"]
+          url = https://git.nexstore.test/nexstore/app.git
+        [deployment]
+          env = /var/www/html/.env
+          backup = /var/www/html/backups/nexstore_backup.sql
+          token = ${password}
+      sensitive: true
+    backup:
+      path: /var/www/html/backups/nexstore_backup.sql
+      generator: sql_dump
+      content_type: application/sql; charset=utf-8
+      sensitive: true
+    customers_csv:
+      path: /var/www/html/exports/customers.csv
+      generator: csv
+      source_table: tbl_customers
+      content_type: text/csv; charset=utf-8
+      sensitive: true
+    orders_csv:
+      path: /var/www/html/exports/orders.csv
+      generator: csv
+      source_table: tbl_customer_orders
+      content_type: text/csv; charset=utf-8
+      sensitive: true
+    passwd:
+      path: /etc/passwd
+      content: |
+        root:x:0:0:root:/root:/bin/bash
+        www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+        mysql:x:104:108:MySQL Server:/nonexistent:/bin/false
+    shadow:
+      path: /etc/shadow
+      content: |
+        root:$6$FAKE_SALT$FAKE_HASH:20000:0:99999:7:::
+        www-data:!:20000:0:99999:7:::
+        mysql:!:20000:0:99999:7:::
+    hosts:
+      path: /etc/hosts
+      content: "127.0.0.1\tlocalhost\n127.0.1.1\tweb-server.nexstore.local web-server\n::1\tlocalhost ip6-localhost\
+        \ ip6-loopback\n"
+    win_ini:
+      path: C:/Windows/win.ini
+      content: "; for 16-bit app support\r\n[fonts]\r\n[extensions]\r\n[mci extensions]\r\n[files]\r\n[Mail]\r\n\
+        MAPI=1\r\n"
+services:
+  responses:
+    HTTP:
+      NORMAL:
+      - <html><body><h1>Admin Portal</h1></body></html>
+      - <html><body><h1>Internal Dashboard</h1></body></html>
+      DEFAULT:
+      - <html><body>Request processed.</body></html>
+      - <html><body>Service temporarily unavailable.</body></html>
+    FTP:
+      USER:
+      - "331 Password required\r\n"
+      - "331 Please specify the password.\r\n"
+      PASS:
+      - "530 Login incorrect\r\n"
+      - "530 Authentication failed\r\n"
+      DEFAULT:
+      - "500 Command not understood\r\n"
+      - "502 Command not implemented\r\n"
+    SSH:
+      DEFAULT:
+      - "SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.5\r\n"
+      - "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n"
+  profiles:
+  - hostname: web-server
+    os: Ubuntu 22.04.3 LTS
+    kernel: 5.15.0-91-generic
+    username: www-data
+    uid: '33'
+    gid: '33'
+    cwd: /var/www/html
+  - hostname: internal-app
+    os: Ubuntu 20.04.6 LTS
+    kernel: 5.4.0-164-generic
+    username: www-data
+    uid: '33'
+    gid: '33'
+    cwd: /var/www/html
+  - hostname: db-server
+    os: Debian GNU/Linux 11
+    kernel: 5.10.0-26-amd64
+    username: mysql
+    uid: '104'
+    gid: '108'
+    cwd: /var/lib/mysql
+  listener:
+    '230': "230 User logged in successfully.\r\n"
+    '550': "550 Access denied. No session privileges available.\r\n"
+    '221': "221 Goodbye.\r\n"
+  ftp_post_login:
+    unavailable: "550 Command unavailable in simulated session\r\n"
+    pwd: "257 \"/var/www/html\" is the current directory\r\n"
+    syst: "215 UNIX Type: L8\r\n"
+    list: "150 Here comes the directory listing\r\n-rw-r--r-- 1 www-data www-data  2048 index.php\r\n-rw-r--r--\
+      \ 1 www-data www-data  1024 config.php\r\ndrwxr-xr-x 2 www-data www-data  4096 uploads\r\ndrwxr-xr-x 2 www-data\
+      \ www-data  4096 assets\r\n226 Directory listing complete\r\n"
+    nlst: "150 Here comes the directory listing\r\nindex.php\r\nconfig.php\r\nuploads\r\nassets\r\n226 Directory\
+      \ listing complete\r\n"
+    quit: "221 Goodbye\r\n"
+  shell:
+    whoami: |
+      ${username}
+    hostname: |
+      ${hostname}
+    pwd: |
+      ${cwd}
+    id: |
+      uid=${uid}(${username}) gid=${gid}(${username}) groups=${gid}(${username})
+    uname: |
+      Linux ${hostname} ${kernel} x86_64 GNU/Linux
+    os_release: |
+      PRETTY_NAME="${os}"
+      ID=linux
+    ls: |
+      index.php
+      config.php
+      uploads
+      assets
+      backup
+    passwd:
+      $ref: filesystem.files.passwd.content
+    ps: |
+      USER       PID %CPU %MEM COMMAND
+      root         1  0.0  0.1 /sbin/init
+      www-data   412  0.1  0.5 apache2
+      mysql      528  0.2  1.2 mysqld
+    netstat: |
+      tcp  0  0 0.0.0.0:80    0.0.0.0:* LISTEN
+      tcp  0  0 0.0.0.0:3306  0.0.0.0:* LISTEN
+banners:
+  mysql_versions:
+  - 8.0.31
+  - 5.7.33-0ubuntu0.16.04.1
+  - 5.5.62-0ubuntu0.14.04.1
+  http_body_1: <html><body><h1>Welcome</h1></body></html>
+  http_body_2: <html><body><h1>Company Portal</h1></body></html>
+  http_body_3: <html><body><h1>Service Ready</h1></body></html>
+  SSH:
+  - "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n"
+  - "SSH-2.0-OpenSSH_7.4p1 Debian-10+deb9u7\r\n"
+  - "SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2\r\n"
+  - "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u2\r\n"
+  - "SSH-2.0-OpenSSH_8.4p1 Debian-5+deb11u3\r\n"
+  FTP:
+  - "220 ProFTPD 1.3.7a Server ready\r\n"
+  - "220 ProFTPD 1.3.5 Server (Debian)\r\n"
+  - "220 vsFTPd 2.3.4 (Backdoor version)\r\n"
+  - "220 FileZilla Server 1.6.7 ready\r\n"
+  - "220 Pure-FTPd ready for service.\r\n"
+  http_server_0: nginx/1.22.1
+  http_server_1: Apache/2.4.29 (Ubuntu)
+  http_server_2: Apache/2.2.22 (Ubuntu)
+  TELNET:
+  - "Ubuntu 22.04 LTS\r\nlogin: "
+  - "Ubuntu 18.04.6 LTS\r\nlogin: "
+  - "Ubuntu 14.04.6 LTS\r\nlogin: "
+  - "Debian GNU/Linux 11\r\nlogin: "
+  - "Ubuntu 20.04.6 LTS\r\nlogin: "
+web:
+  products:
+  - id: 1
+    name: Dell PowerEdge R750 Server
+    description: 2x Intel Xeon Gold 6330, 128GB ECC RAM, 4x 1.92TB Enterprise NVMe
+    price: 185.000.000 ₫
+    category: Server
+    icon: fa-server
+  - id: 2
+    name: Cisco Catalyst 9300L Switch
+    description: 48 Ports PoE+, 4x 10G SFP+ Uplink, Network Essentials
+    price: 72.500.000 ₫
+    category: Network
+    icon: fa-network-wired
+  - id: 3
+    name: ThinkPad P16 Gen 2 Workstation
+    description: Core i9-13980HX, 64GB DDR5, RTX 4000 Ada 12GB, 2TB SSD
+    price: 96.000.000 ₫
+    category: Workstation
+    icon: fa-laptop-code
+  - id: 4
+    name: Synology RackStation RS3621xs+
+    description: 12-Bay Storage Server, Intel Xeon D-1541, 16GB ECC DDR4
+    price: 112.000.000 ₫
+    category: Storage
+    icon: fa-database
+  responses:
+    login_error:
+      status: error
+      message: Tài khoản hoặc mật khẩu không chính xác.
+    upload_success:
+      status: success
+      order_id: ${order_id}
+      file_name: ${filename}
+      file_path: /uploads/documents/${filename}
+      message: Chứng từ hợp đồng đã được tiếp nhận và mã hóa lưu trữ.
+    login_success:
+      status: success
+      message: Đăng nhập thành công!
+      token: eyJh...commercial-session-token
+    upload_missing:
+      status: error
+      message: Vui lòng chọn tệp tin chứng từ.
+    xss_404: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\
+      \n<p>The requested URL ${target} was not found on this server.</p>\r\n<hr><center>${server_header}</center>\r\
+      \n</body>\r\n</html>"
+    nginx_404: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\
+      \n<hr><center>${server_header}</center>\r\n</body>\r\n</html>"
+  server_header: nginx/1.24.0 (Ubuntu)
+  login:
+    username: admin_nexstore
+    password: P@ssw0rdNexStore2026!
+brand:
+  page_title: NexStore - Hệ Thống Thiết Bị Công Nghệ & Giải Pháp Số
+  hotline: 1900 8899
+  email: contact@nexstore.vn
+  hero_title: NỀN TẢNG PHÂN PHỐI THIẾT BỊ DOANH NGHIỆP
+  hero_description: Cung cấp giải pháp phần cứng trung tâm dữ liệu, máy chủ Dell/HP, mạng Cisco và hệ thống workstation
+    chính hãng hàng đầu Việt Nam.
+  about_title: Về NexStore Commercial
+  about_description: Công ty Cổ phần Công nghệ Thương mại NexStore - Nhà tích hợp hệ thống và cung cấp giải pháp
+    chuyển đổi số cho doanh nghiệp.
+  tax_id: 0109887766
+  license: Giấy phép phân phối thiết bị số 182/GP-BTTTT
+  copyright: © 2026 NexStore Corporation. Tất cả quyền được bảo lưu.
+  logo_prefix: Nex
+  logo_suffix: Store
