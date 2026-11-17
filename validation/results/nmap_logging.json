@@ -1,0 +1,23 @@
+{
+  "command": [
+    "C:\\Program Files (x86)\\Nmap\\nmap.EXE",
+    "-sT",
+    "-Pn",
+    "-n",
+    "--scan-delay",
+    "100ms",
+    "-p",
+    "3389,3390,3391,3392,3393",
+    "127.0.0.1"
+  ],
+  "exit_code": 0,
+  "nmap": "Starting Nmap 7.98 ( https://nmap.org ) at 2026-11-17 15:58 +0700\nNmap scan report for 127.0.0.1\nHost is up (0.00s latency).\n\nPORT     STATE SERVICE\n3389/tcp open  ms-wbt-server\n3390/tcp open  dsc\n3391/tcp open  savant\n3392/tcp open  efi-lm\n3393/tcp open  d2k-tapestry1\n\nNmap done: 1 IP address (1 host up) scanned in 0.60 seconds\n",
+  "stderr": "",
+  "terminal": "Listening on 127.0.0.1:0\nListening on 127.0.0.1:0\nListening on 127.0.0.1:0\nListening on 127.0.0.1:0\nListening on 127.0.0.1:0\nTelemetry worker started.\nDetection worker started.\n[History] attacker=127.0.0.1, connection=conn_1, payload_empty=True, ports=[3389], connections=1\n[Payload] connection=conn_1, port=3389, payload=b''\nProcessed event: connection=conn_1, attacker=127.0.0.1, stage=UNKNOWN, action=NO_RESPONSE, evidences=0\nEvidence rules: []\nConnection from ('127.0.0.1', 3396) on port 3389 (ID: conn_1)\nClosed connection conn_1 from ('127.0.0.1', 3396)\n[History] attacker=127.0.0.1, connection=conn_2, payload_empty=True, ports=[3389, 3390], connections=2\n[Payload] connection=conn_2, port=3390, payload=b''\nProcessed event: connection=conn_2, attacker=127.0.0.1, stage=UNKNOWN, action=NO_RESPONSE, evidences=0\nEvidence rules: []\nConnection from ('127.0.0.1', 3397) on port 3390 (ID: conn_2)\nClosed connection conn_2 from ('127.0.0.1', 3397)\n[History] attacker=127.0.0.1, connection=conn_3, payload_empty=True, ports=[3389, 3390, 3393], connections=3\n[Payload] connection=conn_3, port=3393, payload=b''\nProcessed event: connection=conn_3, attacker=127.0.0.1, stage=UNKNOWN, action=NO_RESPONSE, evidences=0\nEvidence rules: []\nConnection from ('127.0.0.1', 3398) on port 3393 (ID: conn_3)\nClosed connection conn_3 from ('127.0.0.1', 3398)\n[History] attacker=127.0.0.1, connection=conn_4, payload_empty=True, ports=[3389, 3390, 3392, 3393], connections=4\n[Payload] connection=conn_4, port=3392, payload=b''\nProcessed event: connection=conn_4, attacker=127.0.0.1, stage=UNKNOWN, action=NO_RESPONSE, evidences=0\nEvidence rules: []\nConnection from ('127.0.0.1', 3400) on port 3392 (ID: conn_4)\nClosed connection conn_4 from ('127.0.0.1', 3400)\n[History] attacker=127.0.0.1, connection=conn_5, payload_empty=True, ports=[3389, 3390, 3391, 3392, 3393], connections=5\n[Payload] connection=conn_5, port=3391, payload=b''\nProcessed event: connection=conn_5, attacker=127.0.0.1, stage=RECONNAISSANCE, action=NO_RESPONSE, evidences=1\nEvidence rules: ['PORT_SCAN']\nConnection from ('127.0.0.1', 3401) on port 3391 (ID: conn_5)\nClosed connection conn_5 from ('127.0.0.1', 3401)\nStopped listening on all ports.\n",
+  "events": 5,
+  "rules": [
+    [
+      "PORT_SCAN"
+    ]
+  ]
+}

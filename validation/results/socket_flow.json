@@ -1,0 +1,16 @@
+{
+  "env": "# Environment Configuration - NexStore Production\nAPP_NAME=NexStore\nAPP_ENV=production\nAPP_KEY=base64:h3T7uR4vJ9sL2qE6cW8mN1yP5aK0dF7bV3xZ9nG6rQ4=\nAPP_DEBUG=false\n\n# Database Credentials\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=nexstore_db\nDB_USERNAME=app_nexstore\nDB_PASSWORD=NexStoreSecretPass!2026\nBACKUP_FILE=/var/www/html/backups/nexstore_backup.sql\nCUSTOMER_EXPORT=/var/www/html/exports/customers.csv\n\n# Infrastructure Management\nFTP_HOST=127.0.0.1\nFTP_PORT=21\nFTP_USERNAME=admin\nFTP_PASSWORD=password1\n",
+  "ftp_responses": [
+    "220 ProFTPD 1.3.7a Server ready\r\n",
+    "331 Password required\r\n",
+    "230 User logged in successfully.\r\n",
+    "257 \"/var/www/html\" is the current directory\r\n",
+    "221 Goodbye.\r\n"
+  ],
+  "telemetry_rows": {
+    "network_events": 6,
+    "detection_results": 1,
+    "attacker_states": 1,
+    "adaptive_responses": 5
+  }
+}

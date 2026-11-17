@@ -6,6 +6,8 @@ from threading import Lock
 from typing import Optional
 from urllib.parse import unquote_plus
 import random
+
+from config.decoy_world import byte_values, value, render
 import re
 
 
@@ -39,80 +41,17 @@ class HoneytokenManager:
         self._pending_usernames: dict[tuple[str, str], str] = {}
         self._authenticated_sessions: set[tuple[str, str]] = set()
 
-        self.decoy_usernames = [
-            "admin",
-            "administrator",
-            "root",
-            "backup_admin",
-            "db_admin",
-            "service_account",
-            "sys_backup",
-            "web_admin",
-        ]
+        self.decoy_usernames = value('honeytoken', 'decoy_usernames')
 
-        self.decoy_passwords = [
-            "Admin",
-            "password1",
-            "Admin@123",
-            "admin123",
-            "password",
-            "qwerty",
-            "123456",
-            "Pass@123",
-        ]
+        self.decoy_passwords = value('honeytoken', 'decoy_passwords')
 
-        self.sql_injection_responses = {
-            "list_databases": (
-                b"information_schema\n"
-                b"app_database\n"
-                b"customer_records\n"
-            ),
-            "default": b"SQL Error!!!.",
-        }
+        self.sql_injection_responses = byte_values('honeytoken', 'sql_injection_responses')
 
-        self.command_injection_responses = {
-            "whoami": b"www-data\n",
-            "id": (
-                b"uid=33(www-data) gid=33(www-data) "
-                b"groups=33(www-data)\n"
-            ),
-            "pwd": b"/var/www/html\n",
-            "uname -a": (
-                b"Linux web-server 5.15.0 "
-                b"x86_64 GNU/Linux\n"
-            ),
-            "cat /etc/passwd": (
-                b"root:x:0:0:root:/root:/bin/bash\n"
-                b"www-data:x:33:33:www-data:/var/www:"
-                b"/usr/sbin/nologin\n"
-                b"mysql:x:104:108:MySQL Server:"
-                b"/nonexistent:/bin/false\n"
-            ),
-            "default": b"Permission denied.\n",
-        }
+        self.command_injection_responses = byte_values('honeytoken', 'command_injection_responses')
 
-        self.path_traversal_responses = {
-            "/etc/passwd": (
-                b"root:x:0:0:root:/root:/bin/bash\n"
-                b"www-data:x:33:33:www-data:/var/www:"
-                b"/usr/sbin/nologin\n"
-                b"mysql:x:104:108:MySQL Server:"
-                b"/nonexistent:/bin/false\n"
-            ),
-            "/etc/shadow": (
-                b"root:!:20000:0:99999:7:::\n"
-                b"www-data:!:20000:0:99999:7:::\n"
-                b"mysql:!:20000:0:99999:7:::\n"
-            ),
-            "default": b"Permission denied.\n",
-        }
+        self.path_traversal_responses = byte_values('honeytoken', 'path_traversal_responses')
 
-        self.xss_responses = {
-            "script_tag": b"Input received.",
-            "img_onerror": b"Image-event payload received.",
-            "svg_onload": b"SVG-event payload received.",
-            "default": b"Input received.",
-        }
+        self.xss_responses = byte_values('honeytoken', 'xss_responses')
 
     @staticmethod
     def _decode_payload(payload: bytes) -> str:
@@ -162,14 +101,7 @@ class HoneytokenManager:
         ):
             credential = self.get_credentials_for_attacker(source_ip)
 
-            return (
-                b"user_id | username | password\n"
-                b"1       | "
-                + credential.username.encode("utf-8")
-                + b" | "
-                + credential.password.encode("utf-8")
-                + b"\n"
-            )
+            return render('sql_credentials', username=credential.username, password=credential.password)
 
         if re.search(
             r"\b(show\s+databases|information_schema|"
@@ -211,12 +143,7 @@ class HoneytokenManager:
         if "/var/www/html/.env" in text:
             credential = self.get_credentials_for_attacker(source_ip)
 
-            return (
-                b"APP_ENV=production\n"
-                b"FTP_HOST=127.0.0.1\n"
-                + f"FTP_USERNAME={credential.username}\n".encode()
-                + f"FTP_PASSWORD={credential.password}\n".encode()
-            )
+            return render('ftp_env', username=credential.username, password=credential.password)
 
         return self.path_traversal_responses["default"]
 

@@ -9,6 +9,7 @@ import threading
 from dataclasses import dataclass
 from typing import Optional
 from config.settings import settings
+from config.decoy_world import byte_values
 from detection.rules import DetectionEvidence
 from network.events import NetworkEvent
 from deception.engines import DeceptionEngine, DeceptionInstruction
@@ -282,7 +283,7 @@ class NetworkListener:
 
 
                 if service == "FTP" and pending.honeytoken_status == "LOGIN_SUCCESS":
-                    response = b"230 User logged in successfully.\r\n"
+                    response = byte_values('listener', 'ftp_session')['login_success']
 
                 elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
                     response = self.deception_engine.build_ftp_post_login_response(
@@ -290,13 +291,10 @@ class NetworkListener:
                     )
 
                 elif service == "FTP" and pending.honeytoken_status == "RESTRICTED":
-                    response = (
-                        b"550 Access denied. "
-                        b"No session privileges available.\r\n"
-                    )
+                    response = byte_values('listener', 'ftp_session')['restricted']
 
                 elif service == "FTP" and pending.honeytoken_status == "QUIT":
-                    response = b"221 Goodbye.\r\n"
+                    response = byte_values('listener', 'ftp_session')['quit']
 
                 else:
                     response = self.deception_engine.build_response(

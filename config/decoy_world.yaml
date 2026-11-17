@@ -1,0 +1,633 @@
+honeytoken:
+  decoy_usernames:
+  - admin
+  - administrator
+  - root
+  - backup_admin
+  - db_admin
+  - service_account
+  - sys_backup
+  - web_admin
+  decoy_passwords:
+  - Admin
+  - password1
+  - Admin@123
+  - admin123
+  - password
+  - qwerty
+  - '123456'
+  - Pass@123
+  sql_injection_responses:
+    list_databases: 'information_schema
+
+      app_database
+
+      customer_records
+
+      '
+    default: SQL Error!!!.
+  command_injection_responses:
+    whoami: 'www-data
+
+      '
+    id: 'uid=33(www-data) gid=33(www-data) groups=33(www-data)
+
+      '
+    pwd: '/var/www/html
+
+      '
+    uname -a: 'Linux web-server 5.15.0 x86_64 GNU/Linux
+
+      '
+    cat /etc/passwd: 'root:x:0:0:root:/root:/bin/bash
+
+      www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+
+      mysql:x:104:108:MySQL Server:/nonexistent:/bin/false
+
+      '
+    default: 'Permission denied.
+
+      '
+  path_traversal_responses:
+    /etc/passwd: 'root:x:0:0:root:/root:/bin/bash
+
+      www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+
+      mysql:x:104:108:MySQL Server:/nonexistent:/bin/false
+
+      '
+    /etc/shadow: 'root:!:20000:0:99999:7:::
+
+      www-data:!:20000:0:99999:7:::
+
+      mysql:!:20000:0:99999:7:::
+
+      '
+    default: 'Permission denied.
+
+      '
+  xss_responses:
+    script_tag: Input received.
+    img_onerror: Image-event payload received.
+    svg_onload: SVG-event payload received.
+    default: Input received.
+services:
+  responses:
+    HTTP:
+      NORMAL:
+      - <html><body><h1>Admin Portal</h1></body></html>
+      - <html><body><h1>Internal Dashboard</h1></body></html>
+      DEFAULT:
+      - <html><body>Request processed.</body></html>
+      - <html><body>Service temporarily unavailable.</body></html>
+      GUIDED:
+      - <html><body><h1>Request Received</h1><p>You may explore the available resources.</p></body></html>
+      - <html><body><h1>Service Ready</h1><p>Please select an available operation.</p></body></html>
+    FTP:
+      USER:
+      - "331 Password required\r\n"
+      - "331 Please specify the password.\r\n"
+      PASS:
+      - "530 Login incorrect\r\n"
+      - "530 Authentication failed\r\n"
+      DEFAULT:
+      - "500 Command not understood\r\n"
+      - "502 Command not implemented\r\n"
+    SSH:
+      DEFAULT:
+      - "SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.5\r\n"
+      - "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n"
+  profiles:
+  - hostname: web-server
+    os: Ubuntu 22.04.3 LTS
+    kernel: 5.15.0-91-generic
+    username: www-data
+    uid: '33'
+    gid: '33'
+    cwd: /var/www/html
+  - hostname: internal-app
+    os: Ubuntu 20.04.6 LTS
+    kernel: 5.4.0-164-generic
+    username: www-data
+    uid: '33'
+    gid: '33'
+    cwd: /var/www/html
+  - hostname: db-server
+    os: Debian GNU/Linux 11
+    kernel: 5.10.0-26-amd64
+    username: mysql
+    uid: '104'
+    gid: '108'
+    cwd: /var/lib/mysql
+  ftp_protocol:
+    user: "331 Password required\r\n"
+    pass: "530 Login incorrect\r\n"
+    login_required: "530 Please login with USER and PASS\r\n"
+    quit: "221 Goodbye\r\n"
+    type: "200 Type set\r\n"
+    feat: "211-Features\r\n211 End\r\n"
+    syst: "215 UNIX Type: L8\r\n"
+    noop: "200 OK\r\n"
+    default: "502 Command not implemented\r\n"
+  ftp_post_login:
+    pwd: "257 \"/var/www/html\" is the current directory\r\n"
+    syst: "215 UNIX Type: L8\r\n"
+    list: "150 Here comes the directory listing\r\n-rw-r--r-- 1 www-data www-data  2048 index.php\r\n\
+      -rw-r--r-- 1 www-data www-data  1024 config.php\r\ndrwxr-xr-x 2 www-data www-data  4096 uploads\r\
+      \ndrwxr-xr-x 2 www-data www-data  4096 assets\r\n226 Directory listing complete\r\n"
+    nlst: "150 Here comes the directory listing\r\nindex.php\r\nconfig.php\r\nuploads\r\nassets\r\n226\
+      \ Directory listing complete\r\n"
+    quit: "221 Goodbye\r\n"
+    default: "550 Command unavailable in simulated session\r\n"
+  shell_output:
+    ls: 'index.php
+
+      config.php
+
+      uploads
+
+      assets
+
+      backup
+
+      '
+    passwd: 'root:x:0:0:root:/root:/bin/bash
+
+      www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+
+      mysql:x:104:108:MySQL Server:/nonexistent:/bin/false
+
+      '
+    ps: 'USER       PID %CPU %MEM COMMAND
+
+      root         1  0.0  0.1 /sbin/init
+
+      www-data   412  0.1  0.5 apache2
+
+      mysql      528  0.2  1.2 mysqld
+
+      '
+    netstat: 'tcp  0  0 0.0.0.0:80    0.0.0.0:* LISTEN
+
+      tcp  0  0 0.0.0.0:3306  0.0.0.0:* LISTEN
+
+      '
+  ftp_guided:
+    user: "331 Please provide your password\r\n"
+    pass: "530 Authentication failed\r\n"
+    default: "200 Request received. Available commands: FEAT, SYST, NOOP\r\n"
+banner:
+  temporary_banners:
+    SSH:
+    - "SSH-2.0-OpenSSH\r\n"
+    FTP:
+    - "220 File Service Ready\r\n"
+    HTTP:
+    - server: Web Service
+      body: <html><body><h1>Service Ready</h1></body></html>
+    TELNET:
+    - "Remote Service Ready\r\nlogin: "
+    MYSQL:
+    - "J\0\0\0\n8.0.31\0"
+  banners:
+    SSH:
+    - "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n"
+    - "SSH-2.0-OpenSSH_7.4p1 Debian-10+deb9u7\r\n"
+    - "SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2\r\n"
+    - "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u2\r\n"
+    - "SSH-2.0-OpenSSH_8.4p1 Debian-5+deb11u3\r\n"
+    FTP:
+    - "220 ProFTPD 1.3.7a Server ready\r\n"
+    - "220 ProFTPD 1.3.5 Server (Debian)\r\n"
+    - "220 vsFTPd 2.3.4 (Backdoor version)\r\n"
+    - "220 FileZilla Server 1.6.7 ready\r\n"
+    - "220 Pure-FTPd ready for service.\r\n"
+    HTTP:
+    - server: nginx/1.22.1
+      body: <html><body><h1>Welcome</h1></body></html>
+    - server: Apache/2.4.29 (Ubuntu)
+      body: <html><body><h1>Company Portal</h1></body></html>
+    - server: Apache/2.2.22 (Ubuntu)
+      body: <html><body><h1>Service Ready</h1></body></html>
+    TELNET:
+    - "Ubuntu 22.04 LTS\r\nlogin: "
+    - "Ubuntu 18.04.6 LTS\r\nlogin: "
+    - "Ubuntu 14.04.6 LTS\r\nlogin: "
+    - "Debian GNU/Linux 11\r\nlogin: "
+    - "Ubuntu 20.04.6 LTS\r\nlogin: "
+    MYSQL:
+    - "J\0\0\0\n8.0.31\0"
+    - "J\0\0\0\n5.7.33-0ubuntu0.16.04.1\0"
+    - "J\0\0\0\n5.5.62-0ubuntu0.14.04.1\0"
+listener:
+  ftp_session:
+    login_success: "230 User logged in successfully.\r\n"
+    restricted: "550 Access denied. No session privileges available.\r\n"
+    quit: "221 Goodbye.\r\n"
+templates:
+  sql_credentials: 'user_id | username | password
+
+    1       | {username} | {password}
+
+    '
+  ftp_env: 'APP_ENV=production
+
+    FTP_HOST=127.0.0.1
+
+    FTP_USERNAME={username}
+
+    FTP_PASSWORD={password}
+
+    '
+  shell_whoami: '{username}
+
+    '
+  shell_hostname: '{hostname}
+
+    '
+  shell_pwd: '{cwd}
+
+    '
+  shell_id: 'uid={uid}({username}) gid={gid}({username}) groups={gid}({username})
+
+    '
+  shell_uname: 'Linux {hostname} {kernel} x86_64 GNU/Linux
+
+    '
+  shell_os_release: 'PRETTY_NAME="{os}"
+
+    ID=linux
+
+    '
+filesystem:
+  working_directory: /var/www/html/uploads
+  directories:
+  - /var/www/html/uploads
+  - /var/www/html/backups
+  - /var/www/html/exports
+  - /var/www/html/.git
+  suffix_aliases:
+    .env: /var/www/html/.env
+    config.php: /var/www/html/config.php
+    .git/config: /var/www/html/.git/config
+    .git/HEAD: /var/www/html/.git/HEAD
+    etc/passwd: /etc/passwd
+    etc/shadow: /etc/shadow
+    backup.sql: /var/www/html/backups/nexstore_backup.sql
+    nexstore_backup.sql: /var/www/html/backups/nexstore_backup.sql
+    customers.csv: /var/www/html/exports/customers.csv
+  aliases:
+    /.env: /var/www/html/.env
+    /backup.sql: /var/www/html/backups/nexstore_backup.sql
+    /var/www/html/backup.sql: /var/www/html/backups/nexstore_backup.sql
+    /exports: /var/www/html/exports
+    /.git: /var/www/html/.git
+    /config.php: /var/www/html/config.php
+    /win.ini: /C:/Windows/win.ini
+    /windows/win.ini: /C:/Windows/win.ini
+  errors:
+    bad_request: "<html>\r\n<head><title>400 Bad Request</title></head>\r\n<body>\r\n<center><h1>400 Bad\
+      \ Request</h1></center>\r\n<hr><center>${server_header}</center>\r\n</body>\r\n</html>\r\n"
+    not_found: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\
+      \n<hr><center>${server_header}</center>\r\n</body>\r\n</html>\r\n"
+    directory: "<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<center><h1>403 Forbidden</h1></center>\r\
+      \n<hr><center>${server_header}</center>\r\n</body>\r\n</html>\r\n"
+    denied: "<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<center><h1>403 Forbidden</h1></center>\r\
+      \n<hr><center>${server_header}</center>\r\n</body>\r\n</html>\r\n"
+    method: "<html>\r\n<head><title>405 Not Allowed</title></head>\r\n<body>\r\n<center><h1>405 Not Allowed</h1></center>\r\
+      \n<hr><center>${server_header}</center>\r\n</body>\r\n</html>\r\n"
+  env: '# Environment Configuration - NexStore Production
+
+    APP_NAME=NexStore
+
+    APP_ENV=production
+
+    APP_KEY=base64:h3T7uR4vJ9sL2qE6cW8mN1yP5aK0dF7bV3xZ9nG6rQ4=
+
+    APP_DEBUG=false
+
+
+    # Database Credentials
+
+    DB_CONNECTION=mysql
+
+    DB_HOST=127.0.0.1
+
+    DB_PORT=3306
+
+    DB_DATABASE=${database_name}
+
+    DB_USERNAME=${database_user}
+
+    DB_PASSWORD=${database_password}
+
+    BACKUP_FILE=/var/www/html/backups/nexstore_backup.sql
+
+    CUSTOMER_EXPORT=/var/www/html/exports/customers.csv
+
+
+    # Infrastructure Management
+
+    FTP_HOST=127.0.0.1
+
+    FTP_PORT=21
+
+    FTP_USERNAME=${username}
+
+    FTP_PASSWORD=${password}
+
+    '
+  files:
+    env_file:
+      path: /var/www/html/.env
+      template_ref: filesystem.env
+      content_type: text/plain; charset=utf-8
+      sensitive: true
+    app_config:
+      path: /var/www/html/config.php
+      template: "<?php\nreturn ['database' => '${database_name}', 'env' => '/var/www/html/.env',\n   \
+        \     'backup' => '/var/www/html/backups/nexstore_backup.sql'];\n"
+      content_type: text/plain; charset=utf-8
+    git_head:
+      path: /var/www/html/.git/HEAD
+      content: 'ref: refs/heads/main
+
+        '
+    git_config:
+      path: /var/www/html/.git/config
+      template: "[core]\n  repositoryformatversion = 0\n  bare = false\n[remote \"origin\"]\n  url = https://git.nexstore.test/nexstore/app.git\n\
+        [deployment]\n  env = /var/www/html/.env\n  backup = /var/www/html/backups/nexstore_backup.sql\n\
+        \  token = ${password}\n"
+      sensitive: true
+    backup:
+      path: /var/www/html/backups/nexstore_backup.sql
+      generator: sql_dump
+      content_type: application/sql; charset=utf-8
+      sensitive: true
+    customers_csv:
+      path: /var/www/html/exports/customers.csv
+      generator: csv
+      source_table: tbl_customers
+      content_type: text/csv; charset=utf-8
+      sensitive: true
+    orders_csv:
+      path: /var/www/html/exports/orders.csv
+      generator: csv
+      source_table: tbl_customer_orders
+      content_type: text/csv; charset=utf-8
+      sensitive: true
+    passwd:
+      path: /etc/passwd
+      content: 'root:x:0:0:root:/root:/bin/bash
+
+        www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+
+        mysql:x:104:108:MySQL Server:/nonexistent:/bin/false
+
+        '
+    shadow:
+      path: /etc/shadow
+      readable: true
+      content: 'root:!:20000:0:99999:7:::
+
+        www-data:!:20000:0:99999:7:::
+
+        mysql:!:20000:0:99999:7:::
+
+        '
+    hosts:
+      path: /etc/hosts
+      content: "127.0.0.1\tlocalhost\n127.0.1.1\tweb-server.nexstore.local web-server\n::1\tlocalhost\
+        \ ip6-localhost ip6-loopback\n"
+    win_ini:
+      path: C:/Windows/win.ini
+      content: "; for 16-bit app support\r\n[fonts]\r\n[extensions]\r\n[mci extensions]\r\n[files]\r\n\
+        [Mail]\r\nMAPI=1\r\n"
+decoy_database:
+  name: nexstore_db
+  version: 10.11.7-MariaDB-2ubuntu2
+  current_user: app_nexstore@localhost
+  password: NexStoreSecretPass!2026
+  max_rows: 100
+  max_query_length: 8192
+  tables:
+    products:
+      sensitive: false
+      columns:
+        id: INTEGER
+        name: TEXT
+        price: REAL
+        description: TEXT
+        category: TEXT
+      rows:
+      - id: 1
+        name: Dell PowerEdge R750 Server
+        description: 2x Intel Xeon Gold 6330, 128GB ECC RAM, 4x 1.92TB Enterprise NVMe
+        price: 185000000
+        category: Server
+      - id: 2
+        name: Cisco Catalyst 9300L Switch
+        description: 48 Ports PoE+, 4x 10G SFP+ Uplink, Network Essentials
+        price: 72500000
+        category: Network
+      - id: 3
+        name: ThinkPad P16 Gen 2 Workstation
+        description: Core i9-13980HX, 64GB DDR5, RTX 4000 Ada 12GB, 2TB SSD
+        price: 96000000
+        category: Workstation
+      - id: 4
+        name: Synology RackStation RS3621xs+
+        description: 12-Bay Storage Server, Intel Xeon D-1541, 16GB ECC DDR4
+        price: 112000000
+        category: Storage
+    categories:
+      sensitive: false
+      columns:
+        id: INTEGER
+        name: TEXT
+      rows:
+      - id: 1
+        name: Server
+      - id: 2
+        name: Network
+      - id: 3
+        name: Workstation
+      - id: 4
+        name: Storage
+    tbl_customers:
+      sensitive: true
+      columns:
+        customer_id: INTEGER
+        company_name: TEXT
+        contact_email: TEXT
+        tax_id: TEXT
+        contact_phone: TEXT
+      rows:
+      - customer_id: 1
+        company_name: An Phat
+        contact_email: purchasing@anphat.example.test
+        tax_id: '0100000001'
+        contact_phone: 0900000001
+      - customer_id: 2
+        company_name: Binh Minh
+        contact_email: purchasing@binhminh.example.test
+        tax_id: '0100000002'
+        contact_phone: 0900000002
+      - customer_id: 3
+        company_name: Thanh Cong
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: '0100000003'
+        contact_phone: 0900000003
+      - customer_id: 4
+        company_name: Dong Nam
+        contact_email: purchasing@dongnam.example.test
+        tax_id: '0100000004'
+        contact_phone: 0900000004
+    tbl_customer_orders:
+      sensitive: true
+      columns:
+        order_id: INTEGER
+        customer_id: INTEGER
+        contact_email: TEXT
+        tax_id: TEXT
+        contract_value: REAL
+        status: TEXT
+      rows:
+      - order_id: 1001
+        customer_id: 1
+        contact_email: purchasing@anphat.example.test
+        tax_id: '0100000001'
+        contract_value: 185000000
+        status: completed
+      - order_id: 1002
+        customer_id: 2
+        contact_email: purchasing@binhminh.example.test
+        tax_id: '0100000002'
+        contract_value: 72500000
+        status: completed
+      - order_id: 1003
+        customer_id: 3
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: '0100000003'
+        contract_value: 96000000
+        status: processing
+      - order_id: 1004
+        customer_id: 4
+        contact_email: purchasing@dongnam.example.test
+        tax_id: '0100000004'
+        contract_value: 112000000
+        status: completed
+      - order_id: 1005
+        customer_id: 1
+        contact_email: purchasing@anphat.example.test
+        tax_id: '0100000001'
+        contract_value: 370000000
+        status: processing
+      - order_id: 1006
+        customer_id: 2
+        contact_email: purchasing@binhminh.example.test
+        tax_id: '0100000002'
+        contract_value: 145000000
+        status: completed
+      - order_id: 1007
+        customer_id: 3
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: '0100000003'
+        contract_value: 192000000
+        status: completed
+      - order_id: 1008
+        customer_id: 4
+        contact_email: purchasing@dongnam.example.test
+        tax_id: '0100000004'
+        contract_value: 224000000
+        status: processing
+      - order_id: 1009
+        customer_id: 1
+        contact_email: purchasing@anphat.example.test
+        tax_id: '0100000001'
+        contract_value: 555000000
+        status: completed
+      - order_id: 1010
+        customer_id: 2
+        contact_email: purchasing@binhminh.example.test
+        tax_id: '0100000002'
+        contract_value: 217500000
+        status: processing
+      - order_id: 1011
+        customer_id: 3
+        contact_email: purchasing@thanhcong.example.test
+        tax_id: '0100000003'
+        contract_value: 288000000
+        status: completed
+      - order_id: 1012
+        customer_id: 4
+        contact_email: purchasing@dongnam.example.test
+        tax_id: '0100000004'
+        contract_value: 336000000
+        status: completed
+    tbl_admin_credentials:
+      sensitive: true
+      columns:
+        id: INTEGER
+        username: TEXT
+        password: TEXT
+        role: TEXT
+      rows:
+      - id: 1
+        username: db_root
+        password: R00tP@ss#Secret
+        role: DatabaseOwner
+    tbl_system_settings:
+      sensitive: true
+      columns:
+        id: INTEGER
+        setting_key: TEXT
+        setting_value: TEXT
+      rows:
+      - id: 1
+        setting_key: PAYMENT_SECRET
+        setting_value: decoy-payment-secret-2026
+      - id: 2
+        setting_key: DB_PASSWORD
+        setting_value: NexStoreSecretPass!2026
+      - id: 3
+        setting_key: DB_DATABASE
+        setting_value: nexstore_db
+      - id: 4
+        setting_key: CUSTOMER_EXPORT
+        setting_value: /var/www/html/exports/customers.csv
+      - id: 5
+        setting_key: BACKUP_FILE
+        setting_value: /var/www/html/backups/nexstore_backup.sql
+scenarios:
+  enabled: true
+  sql_search_paths:
+  - /api/search
+  - /api/v1/products/search
+  file_paths:
+  - /download
+  - /view
+  - /api/v1/documents/download
+  - /api/v1/documents/view
+  file_parameters:
+  - file
+  - path
+  max_request_bytes: 16384
+  max_response_bytes: 1048576
+web:
+  server_header: nginx/1.24.0 (Ubuntu)
+  jitter_ms:
+  - 20
+  - 150
+  responses:
+    search_error:
+      error: Internal server error
+    nginx_404: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\
+      \n<hr><center>${server_header}</center>\r\n</body>\r\n</html>"
+    xss_404: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\
+      \n<p>The requested URL ${target} was not found on this server.</p>\r\n<hr><center>${server_header}</center>\r\
+      \n</body>\r\n</html>"
+http:
+  port: 8080
+  database_path: data/decoy.sqlite3

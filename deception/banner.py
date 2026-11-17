@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 import random
+from config.decoy_world import value
 import threading
 from typing import Any
 
@@ -7,72 +8,25 @@ from adaptive.action import AdaptiveAction
 
 class BannerProvider:
     def __init__(self) -> None:
-        http_body_1 = b"<html><body><h1>Welcome</h1></body></html>"
-        http_body_2 = b"<html><body><h1>Company Portal</h1></body></html>"
-        http_body_3 = b"<html><body><h1>Service Ready</h1></body></html>"
 
 
-        self.temporary_banners: dict[str, list[bytes]] = {
-            "SSH": [
-                b"SSH-2.0-OpenSSH\r\n",
-            ],
-            "FTP": [
-                b"220 File Service Ready\r\n",
-            ],
-            "HTTP": [
-                self.build_http_banner(
-                    "Web Service",
-                    b"<html><body><h1>Service Ready</h1></body></html>"
-                ),
-            ],
-            "TELNET": [
-                b"Remote Service Ready\r\nlogin: ",
-            ],
-            "MYSQL": [
-                b"\x4a\x00\x00\x00\x0a8.0.31\x00",
-            ],
-        }
+        self.temporary_banners = self._load_banners('temporary_banners')
 
         self.assigned_temporary_banners: dict[
             tuple[str, str], bytes
         ] = {}
 
-        self.banners: dict[str, list[bytes]] = {
-            "SSH": [
-                    b"SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n",
-                    b"SSH-2.0-OpenSSH_7.4p1 Debian-10+deb9u7\r\n",
-                    b"SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2\r\n",
-                    b"SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u2\r\n",
-                    b"SSH-2.0-OpenSSH_8.4p1 Debian-5+deb11u3\r\n",
-                ],
-            "FTP": [
-                    b"220 ProFTPD 1.3.7a Server ready\r\n",
-                    b"220 ProFTPD 1.3.5 Server (Debian)\r\n",
-                    b"220 vsFTPd 2.3.4 (Backdoor version)\r\n",
-                    b"220 FileZilla Server 1.6.7 ready\r\n",
-                    b"220 Pure-FTPd ready for service.\r\n",
-                ],
-            "HTTP": [
-                    self.build_http_banner("nginx/1.22.1", http_body_1),
-                    self.build_http_banner("Apache/2.4.29 (Ubuntu)", http_body_2),
-                    self.build_http_banner("Apache/2.2.22 (Ubuntu)", http_body_3),
-                ],
-            "TELNET": [
-                    b"Ubuntu 22.04 LTS\r\nlogin: ",
-                    b"Ubuntu 18.04.6 LTS\r\nlogin: ",
-                    b"Ubuntu 14.04.6 LTS\r\nlogin: ",
-                    b"Debian GNU/Linux 11\r\nlogin: ",
-                    b"Ubuntu 20.04.6 LTS\r\nlogin: ",
-                ],
-            "MYSQL": [
-                    b"\x4a\x00\x00\x00\x0a8.0.31\x00",
-                    b"\x4a\x00\x00\x00\x0a5.7.33-0ubuntu0.16.04.1\x00",
-                    b"\x4a\x00\x00\x00\x0a5.5.62-0ubuntu0.14.04.1\x00",
-                ],
-            }
+        self.banners = self._load_banners('banners')
 
         self.assigned_banners: dict[tuple[str, str], bytes] = {}
         self._lock = threading.Lock()
+
+    def _load_banners(self, key):
+        return {
+            service: [self.build_http_banner(item['server'], item['body'].encode('utf-8'))
+                      if service == 'HTTP' else item.encode('utf-8') for item in entries]
+            for service, entries in value('banner', key).items()
+        }
 
     @staticmethod
     def build_http_banner(server_header: str, body: bytes) -> bytes:

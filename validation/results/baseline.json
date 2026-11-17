@@ -1,0 +1,292 @@
+{
+  "mode": "baseline",
+  "responses": [
+    {
+      "name": "recon_robots",
+      "path": "/robots.txt",
+      "params": {},
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "47",
+        "Connection": "close"
+      },
+      "stage": "UNKNOWN",
+      "action": "NORMAL",
+      "body": "<html><body><h1>Admin Portal</h1></body></html>"
+    },
+    {
+      "name": "products",
+      "path": "/api/v1/products",
+      "params": {},
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "47",
+        "Connection": "close"
+      },
+      "stage": "UNKNOWN",
+      "action": "NORMAL",
+      "body": "<html><body><h1>Admin Portal</h1></body></html>"
+    },
+    {
+      "name": "search",
+      "path": "/api/v1/products/search",
+      "params": {
+        "q": "Dell"
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "47",
+        "Connection": "close"
+      },
+      "stage": "UNKNOWN",
+      "action": "NORMAL",
+      "body": "<html><body><h1>Admin Portal</h1></body></html>"
+    },
+    {
+      "name": "bare_show",
+      "path": "/api/v1/products/search",
+      "params": {
+        "q": "SHOW TABLES"
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "47",
+        "Connection": "close"
+      },
+      "stage": "UNKNOWN",
+      "action": "NORMAL",
+      "body": "<html><body><h1>Admin Portal</h1></body></html>"
+    },
+    {
+      "name": "sql_version",
+      "path": "/api/v1/products/search",
+      "params": {
+        "q": "zz' UNION SELECT 1,@@version,database(),current_user(),NULL -- "
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "62",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "user_id | username | password\n1       | administrator | Admin\n"
+    },
+    {
+      "name": "sql_tables",
+      "path": "/api/v1/products/search",
+      "params": {
+        "q": "zz' UNION SELECT 1,table_name,table_rows,NULL,NULL FROM information_schema.tables -- "
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "62",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "user_id | username | password\n1       | administrator | Admin\n"
+    },
+    {
+      "name": "sql_customers",
+      "path": "/api/v1/products/search",
+      "params": {
+        "q": "zz' UNION SELECT customer_id,company_name,contact_email,tax_id,contact_phone FROM tbl_customers -- "
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "19",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "Permission denied.\n"
+    },
+    {
+      "name": "bad_union",
+      "path": "/api/v1/products/search",
+      "params": {
+        "q": "zz' UNION SELECT 1,2 -- "
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "62",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "user_id | username | password\n1       | administrator | Admin\n"
+    },
+    {
+      "name": "passwd",
+      "path": "/api/v1/documents/download",
+      "params": {
+        "file": "../../../../etc/passwd"
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "138",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nmysql:x:104:108:MySQL Server:/nonexistent:/bin/false\n"
+    },
+    {
+      "name": "env",
+      "path": "/api/v1/documents/download",
+      "params": {
+        "file": "../.env"
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "19",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "Permission denied.\n"
+    },
+    {
+      "name": "git",
+      "path": "/.git/config",
+      "params": {},
+      "status": null,
+      "content_type": null,
+      "headers": {},
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": ""
+    },
+    {
+      "name": "csv",
+      "path": "/exports/customers.csv",
+      "params": {},
+      "status": null,
+      "content_type": null,
+      "headers": {},
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": ""
+    },
+    {
+      "name": "backup",
+      "path": "/backup.sql",
+      "params": {},
+      "status": null,
+      "content_type": null,
+      "headers": {},
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": ""
+    },
+    {
+      "name": "shadow",
+      "path": "/etc/shadow",
+      "params": {},
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "83",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "root:!:20000:0:99999:7:::\nwww-data:!:20000:0:99999:7:::\nmysql:!:20000:0:99999:7:::\n"
+    },
+    {
+      "name": "missing",
+      "path": "/api/v1/documents/download",
+      "params": {
+        "file": "../missing.txt"
+      },
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "headers": {
+        "Server": "nginx/1.22.1",
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": "19",
+        "Connection": "close"
+      },
+      "stage": "EXPLOITATION",
+      "action": "HONEYTOKEN_DECEPTION",
+      "body": "Permission denied.\n"
+    }
+  ],
+  "ftp": {
+    "USER administrator": "NO_MATCH",
+    "PASS Admin": "LOGIN_SUCCESS",
+    "PWD": "POST_LOGIN_ALLOWED",
+    "QUIT": "QUIT",
+    "different_ip": false
+  },
+  "forced_actions": [
+    {
+      "action": "NORMAL",
+      "status": 200,
+      "body": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 47\r\nConnection: close\r\n\r\n<html><body><h1>Admin Portal</h1></body></html>"
+    },
+    {
+      "action": "SLOW_RESPONSE",
+      "status": 200,
+      "body": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 47\r\nConnection: close\r\n\r\n<html><body><h1>Admin Portal</h1></body></html>"
+    },
+    {
+      "action": "MISLEADING_BANNER",
+      "status": 200,
+      "body": "HTTP/1.1 200 OK\r\nServer: nginx/1.22.1\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 42\r\nConnection: close\r\n\r\n<html><body><h1>Welcome</h1></body></html>"
+    },
+    {
+      "action": "VULNERABLE_SERVICE",
+      "status": 200,
+      "body": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 44\r\nConnection: close\r\n\r\n<html><body>Request processed.</body></html>"
+    },
+    {
+      "action": "HONEYTOKEN_DECEPTION",
+      "status": null,
+      "body": null
+    },
+    {
+      "action": "TEMPORARY_BANNER",
+      "status": 200,
+      "body": "HTTP/1.1 200 OK\r\nServer: Web Service\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 48\r\nConnection: close\r\n\r\n<html><body><h1>Service Ready</h1></body></html>"
+    },
+    {
+      "action": "GUIDED_RESPONSE",
+      "status": 200,
+      "body": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 98\r\nConnection: close\r\n\r\n<html><body><h1>Request Received</h1><p>You may explore the available resources.</p></body></html>"
+    }
+  ]
+}

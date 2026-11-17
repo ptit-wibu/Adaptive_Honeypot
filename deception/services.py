@@ -1,4 +1,6 @@
 import random
+
+from config.decoy_world import byte_values, value, render
 import re
 import threading
 from typing import Any, Optional
@@ -10,51 +12,7 @@ from detection.rules import DetectionEvidence
 
 class ServiceSimulator:
     def __init__(self) -> None:
-        self.responses: dict[str, dict[str, list[bytes]]] = {
-            "HTTP": {
-                "NORMAL": [
-                    b"<html><body><h1>Admin Portal</h1></body></html>",
-                    b"<html><body><h1>Internal Dashboard</h1></body></html>",
-                ],
-                "DEFAULT": [
-                    b"<html><body>Request processed.</body></html>",
-                    b"<html><body>Service temporarily unavailable.</body></html>",
-                ],
-                "GUIDED": [
-                    b"<html><body>"
-                    b"<h1>Request Received</h1>"
-                    b"<p>You may explore the available resources.</p>"
-                    b"</body></html>",
-
-                    b"<html><body>"
-                    b"<h1>Service Ready</h1>"
-                    b"<p>Please select an available operation.</p>"
-                    b"</body></html>",
-                ],
-            },
-            "FTP": {
-                "USER": [
-                    b"331 Password required\r\n",
-                    b"331 Please specify the password.\r\n",
-                ],
-                "PASS": [
-                    b"530 Login incorrect\r\n",
-                    b"530 Authentication failed\r\n",
-                ],
-                "DEFAULT": [
-                    b"500 Command not understood\r\n",
-                    b"502 Command not implemented\r\n",
-                ],
-            },
-            "SSH": {
-                "DEFAULT": [
-                    b"SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.5\r\n",
-                    b"SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n",
-                ],
-            },
-
-
-        }
+        self.responses = byte_values('services', 'responses')
 
         self.assigned_responses: dict[
             tuple[str, str, str], bytes
@@ -90,35 +48,7 @@ class ServiceSimulator:
             profile = self.attacker_profiles.get(attacker_id)
 
             if profile is None:
-                profiles = [
-                    {
-                        "hostname": "web-server",
-                        "os": "Ubuntu 22.04.3 LTS",
-                        "kernel": "5.15.0-91-generic",
-                        "username": "www-data",
-                        "uid": "33",
-                        "gid": "33",
-                        "cwd": "/var/www/html",
-                    },
-                    {
-                        "hostname": "internal-app",
-                        "os": "Ubuntu 20.04.6 LTS",
-                        "kernel": "5.4.0-164-generic",
-                        "username": "www-data",
-                        "uid": "33",
-                        "gid": "33",
-                        "cwd": "/var/www/html",
-                    },
-                    {
-                        "hostname": "db-server",
-                        "os": "Debian GNU/Linux 11",
-                        "kernel": "5.10.0-26-amd64",
-                        "username": "mysql",
-                        "uid": "104",
-                        "gid": "108",
-                        "cwd": "/var/lib/mysql",
-                    },
-                ]
+                profiles = value('services', 'profiles')
                 profile = random.choice(profiles)
                 self.attacker_profiles[attacker_id] = profile
 
@@ -159,27 +89,27 @@ class ServiceSimulator:
         )
 
         if command == b"USER":
-            return b"331 Password required\r\n"
+            return byte_values('services', 'ftp_protocol')['user']
 
         if command == b"PASS":
-            return b"530 Login incorrect\r\n"
+            return byte_values('services', 'ftp_protocol')['pass']
 
         if command in (b"PWD", b"CWD", b"PASV", b"EPSV"):
-            return b"530 Please login with USER and PASS\r\n"
+            return byte_values('services', 'ftp_protocol')['login_required']
 
         if command == b"QUIT":
-            return b"221 Goodbye\r\n"
+            return byte_values('services', 'ftp_protocol')['quit']
 
         if command in (b"TYPE", b"FEAT", b"SYST", b"NOOP"):
             if command == b"TYPE":
-                return b"200 Type set\r\n"
+                return byte_values('services', 'ftp_protocol')['type']
             if command == b"FEAT":
-                return b"211-Features\r\n211 End\r\n"
+                return byte_values('services', 'ftp_protocol')['feat']
             if command == b"SYST":
-                return b"215 UNIX Type: L8\r\n"
-            return b"200 OK\r\n"
+                return byte_values('services', 'ftp_protocol')['syst']
+            return byte_values('services', 'ftp_protocol')['noop']
 
-        return b"502 Command not implemented\r\n"
+        return byte_values('services', 'ftp_protocol')['default']
 
     def build_ftp_post_login_response(self, payload: bytes) -> bytes:
 
@@ -191,35 +121,21 @@ class ServiceSimulator:
         command = parts[0].upper() if parts else b""
 
         if command == b"PWD":
-            return b'257 "/var/www/html" is the current directory\r\n'
+            return byte_values('services', 'ftp_post_login')['pwd']
 
         if command == b"SYST":
-            return b"215 UNIX Type: L8\r\n"
+            return byte_values('services', 'ftp_post_login')['syst']
 
         if command == b"LIST":
-            return (
-                b"150 Here comes the directory listing\r\n"
-                b"-rw-r--r-- 1 www-data www-data  2048 index.php\r\n"
-                b"-rw-r--r-- 1 www-data www-data  1024 config.php\r\n"
-                b"drwxr-xr-x 2 www-data www-data  4096 uploads\r\n"
-                b"drwxr-xr-x 2 www-data www-data  4096 assets\r\n"
-                b"226 Directory listing complete\r\n"
-            )
+            return byte_values('services', 'ftp_post_login')['list']
 
         if command == b"NLST":
-            return (
-                b"150 Here comes the directory listing\r\n"
-                b"index.php\r\n"
-                b"config.php\r\n"
-                b"uploads\r\n"
-                b"assets\r\n"
-                b"226 Directory listing complete\r\n"
-            )
+            return byte_values('services', 'ftp_post_login')['nlst']
 
         if command == b"QUIT":
-            return b"221 Goodbye\r\n"
+            return byte_values('services', 'ftp_post_login')['quit']
 
-        return b"550 Command unavailable in simulated session\r\n"
+        return byte_values('services', 'ftp_post_login')['default']
 
     def _get_post_exploitation_response(
         self,
@@ -234,64 +150,34 @@ class ServiceSimulator:
         profile = self._get_attacker_profile(source_ip)
 
         if re.search(r"(?<![\w])whoami(?![\w])", text):
-            return f"{profile['username']}\n".encode()
+            return render('shell_whoami', **profile)
 
         if re.search(r"(?<![\w])hostname(?![\w])", text):
-            return f"{profile['hostname']}\n".encode()
+            return render('shell_hostname', **profile)
 
         if re.search(r"(?<![\w])pwd(?![\w])", text):
-            return f"{profile['cwd']}\n".encode()
+            return render('shell_pwd', **profile)
 
         if re.search(r"(?<![\w])id(?![\w])", text):
-            return (
-                f"uid={profile['uid']}({profile['username']}) "
-                f"gid={profile['gid']}({profile['username']}) "
-                f"groups={profile['gid']}({profile['username']})\n"
-            ).encode()
+            return render('shell_id', **profile)
 
         if "uname -a" in text:
-            return (
-                f"Linux {profile['hostname']} "
-                f"{profile['kernel']} x86_64 GNU/Linux\n"
-            ).encode()
+            return render('shell_uname', **profile)
 
         if "cat /etc/os-release" in text:
-            return (
-                f'PRETTY_NAME="{profile["os"]}"\n'
-                "ID=linux\n"
-            ).encode()
+            return render('shell_os_release', **profile)
 
         if re.search(r"(?<![\w])ls(?![\w])", text):
-            return (
-                b"index.php\n"
-                b"config.php\n"
-                b"uploads\n"
-                b"assets\n"
-                b"backup\n"
-            )
+            return byte_values('services', 'shell_output')['ls']
 
         if "cat /etc/passwd" in text:
-            return (
-                b"root:x:0:0:root:/root:/bin/bash\n"
-                b"www-data:x:33:33:www-data:/var/www:"
-                b"/usr/sbin/nologin\n"
-                b"mysql:x:104:108:MySQL Server:"
-                b"/nonexistent:/bin/false\n"
-            )
+            return byte_values('services', 'shell_output')['passwd']
 
         if "ps aux" in text:
-            return (
-                b"USER       PID %CPU %MEM COMMAND\n"
-                b"root         1  0.0  0.1 /sbin/init\n"
-                b"www-data   412  0.1  0.5 apache2\n"
-                b"mysql      528  0.2  1.2 mysqld\n"
-            )
+            return byte_values('services', 'shell_output')['ps']
 
         if "netstat" in text or "ss -tulpn" in text:
-            return (
-                b"tcp  0  0 0.0.0.0:80    0.0.0.0:* LISTEN\n"
-                b"tcp  0  0 0.0.0.0:3306  0.0.0.0:* LISTEN\n"
-            )
+            return byte_values('services', 'shell_output')['netstat']
 
         return None
 
@@ -307,18 +193,15 @@ class ServiceSimulator:
         )
 
         if command == b"USER":
-            return b"331 Please provide your password\r\n"
+            return byte_values('services', 'ftp_guided')['user']
 
         if command == b"PASS":
-            return b"530 Authentication failed\r\n"
+            return byte_values('services', 'ftp_guided')['pass']
 
         if command in (b"FEAT", b"SYST", b"NOOP"):
             return self.build_ftp_protocol_response(payload)
 
-        return (
-            b"200 Request received. "
-            b"Available commands: FEAT, SYST, NOOP\r\n"
-        )
+        return byte_values('services', 'ftp_guided')['default']
 
     def build_response(
         self,

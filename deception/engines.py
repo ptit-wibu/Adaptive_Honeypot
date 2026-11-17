@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
 import time
+from threading import Lock
 
 from adaptive.action import AdaptiveAction
 from deception.honeytoken import HoneytokenManager
@@ -30,6 +31,18 @@ class DeceptionEngine:
         self.service_simulator = ServiceSimulator()
         self.honeytoken_manager = HoneytokenManager()
         self.slow_response_delay_ms = slow_response_delay_ms
+        self._http_runtime = None
+        self._http_runtime_lock = Lock()
+
+    @property
+    def http_runtime(self):
+        with self._http_runtime_lock:
+            if self._http_runtime is None:
+                from config.decoy_world import decoy_world
+                from deception.http_decoy_runtime import HttpDecoyRuntime
+                self._http_runtime = HttpDecoyRuntime(
+                    decoy_world, decoy_world.value('http.database_path'), 'data/honeypot.db')
+        return self._http_runtime
 
     def translate(self, action: AdaptiveAction) -> DeceptionInstruction:
         if not isinstance(action, AdaptiveAction):
@@ -165,6 +178,7 @@ class DeceptionEngine:
         service: str,
         payload: bytes = b"",
         evidences: Optional[list[DetectionEvidence]] = None,
+        *, http_request=None,
     ) -> Optional[bytes]:
         if not isinstance(instruction, DeceptionInstruction):
             raise TypeError("Instruction must be a DeceptionInstruction")
@@ -204,13 +218,35 @@ class DeceptionEngine:
 
             # Slow response changes timing, not response semantics.
             normal_instruction = self.translate(AdaptiveAction.NORMAL)
-            return self.build_response(
+            response = self.build_response(
                 instruction=normal_instruction,
                 source_ip=source_ip,
                 service=service,
                 payload=payload,
                 evidences=evidences,
+                http_request=http_request,
             )
+            instruction.metadata.update(normal_instruction.metadata)
+            return response
+
+        # Recognized HTTP resources keep their content regardless of banner policy.
+        if service == 'HTTP' and http_request is not None:
+            response = self.http_runtime.prepare(
+                **http_request,
+                credential_supplier=lambda: self.honeytoken_manager.get_credentials_for_attacker(source_ip))
+            if response is not None:
+                instruction.metadata.update(http_status=response.status_code,
+                                            http_content_type=response.content_type,
+                                            http_headers=response.headers,
+                                            resource=response.resource,
+                                            match_type=response.match_type)
+                return response.body
+            if action in (AdaptiveAction.NORMAL, AdaptiveAction.HONEYTOKEN_DECEPTION,
+                          AdaptiveAction.VULNERABLE_SERVICE) and not any(e.rule_name in {'SQL_INJECTION', 'PATH_TRAVERSAL', 'COMMAND_INJECTION', 'XSS_ATTACK'}
+                       for e in (evidences or [])):
+                from config.decoy_world import decoy_world
+                instruction.metadata.update(http_status=404, http_content_type='text/html; charset=utf-8')
+                return decoy_world.value('web.responses.nginx_404').encode('utf-8')
 
         if action == AdaptiveAction.NORMAL:
             if service == "FTP":
