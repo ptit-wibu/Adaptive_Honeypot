@@ -603,8 +603,7 @@ decoy_database:
 scenarios:
   enabled: true
   sql_search_paths:
-  - /api/search
-  - /api/v1/products/search
+  - /search.php
   file_paths:
   - /download
   - /view

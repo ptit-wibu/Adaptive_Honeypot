@@ -134,9 +134,20 @@ class HttpDecoyRuntime:
         )
 
     def prepare(self, method, path, query, body, headers, credential_supplier):
-        if path in ('/api/products', '/api/v1/products') and method in ('GET', 'HEAD'):
-            rows = self.database.read_rows('products')
-            return self._json({'data': rows, 'total': len(rows)})
+        normalized = path.rstrip('/')
+        if method in ('GET', 'HEAD'):
+            if normalized.endswith('/products'):
+                rows = self.database.read_rows('products')
+                return self._json({'data': rows, 'total': len(rows)})
+            elif normalized.endswith('/customers'):
+                rows = self.database.read_rows('tbl_customers')
+                return self._json({'data': rows, 'total': len(rows)})
+            elif normalized.endswith('/orders'):
+                rows = self.database.read_rows('tbl_customer_orders')
+                return self._json({'data': rows, 'total': len(rows)})
+            elif normalized.endswith('/health'):
+                return self._json({'status': 'healthy', 'service': 'NexStore API', 'database': 'connected'})
+
         if not self.config['enabled']:
             return None
         file_request = self.is_file_request(path)
