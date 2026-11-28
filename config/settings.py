@@ -48,8 +48,8 @@ class DetectionSettings:
     port_scan_time_window: float = 120.0
 
     # Flood attack
-    flood_connection_threshold: int = 15
-    flood_time_window: float = 1.8
+    flood_connection_threshold: int = 20
+    flood_time_window: float = 1.0
 
     # Brute force
     brute_force_attempt_threshold: int = 6

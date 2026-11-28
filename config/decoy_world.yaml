@@ -628,5 +628,5 @@ web:
       \n<p>The requested URL ${target} was not found on this server.</p>\r\n<hr><center>${server_header}</center>\r\
       \n</body>\r\n</html>"
 http:
-  port: 8080
+  port: 80
   database_path: data/decoy.sqlite3

@@ -221,6 +221,7 @@ class NetworkListener:
 
         return b"\r\n".join(headers) + b"\r\n\r\n" + response
 
+
     def _handle_connection(
         self,
         client_socket: socket.socket,
@@ -263,11 +264,15 @@ class NetworkListener:
                     break
 
                 try:
-                    pending = response_queue.get(timeout=settings.network.response_timeout)
-                except queue.Empty:
-                    print(
-                        f"Timeout waiting for response: {connection_id}"
+                    pending = response_queue.get(
+                        timeout=settings.network.response_timeout
                     )
+                    # print(
+                    #     f"[DEQUEUE] connection={connection_id}, "
+                    #     f"action={pending.instruction.action.name}"
+                    # )
+                except queue.Empty:
+                    print(f"Timeout waiting for response: {connection_id}")
                     break
 
                 if pending.event is not event:
@@ -281,45 +286,66 @@ class NetworkListener:
                     f"evidences={[e.rule_name for e in pending.evidences]}"
                 )
 
+                # Theo dõi kết quả thực thi action
+                action_success = None
 
-                if service == "FTP" and pending.honeytoken_status == "LOGIN_SUCCESS":
-                    response = byte_values('listener', 'ftp_session')['login_success']
+                try:
+                    if service == "FTP" and pending.honeytoken_status == "LOGIN_SUCCESS":
+                        response = byte_values(
+                            'listener', 'ftp_session'
+                        )['login_success']
 
-                elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
-                    response = self.deception_engine.build_ftp_post_login_response(
-                        pending.event.payload
-                    )
-
-                elif service == "FTP" and pending.honeytoken_status == "RESTRICTED":
-                    response = byte_values('listener', 'ftp_session')['restricted']
-
-                elif service == "FTP" and pending.honeytoken_status == "QUIT":
-                    response = byte_values('listener', 'ftp_session')['quit']
-
-                else:
-                    response = self.deception_engine.build_response(
-                        instruction=pending.instruction,
-                        source_ip=pending.event.source_ip,
-                        service=service or "UNKNOWN",
-                        payload=pending.event.payload,
-                        evidences=pending.evidences,
-                    )
-
-                if response is not None:
-                    if service == "HTTP":
-                        response = self._prepare_http_response(
-                            response=response,
-                            source_ip=addr[0],
+                    elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
+                        response = self.deception_engine.build_ftp_post_login_response(
+                            pending.event.payload
                         )
 
-                    client_socket.sendall(response)
-                
+                    elif service == "FTP" and pending.honeytoken_status == "RESTRICTED":
+                        response = byte_values(
+                            'listener', 'ftp_session'
+                        )['restricted']
+
+                    elif service == "FTP" and pending.honeytoken_status == "QUIT":
+                        response = byte_values(
+                            'listener', 'ftp_session'
+                        )['quit']
+
+                    else:
+                        response = self.deception_engine.build_response(
+                            instruction=pending.instruction,
+                            source_ip=pending.event.source_ip,
+                            service=service or "UNKNOWN",
+                            payload=pending.event.payload,
+                            evidences=pending.evidences,
+                        )
+
+                    if response is not None:
+                        if service == "HTTP":
+                            response = self._prepare_http_response(
+                                response=response,
+                                source_ip=addr[0],
+                            )
+
+                        client_socket.sendall(response)
+                        action_success = True
+
+                except Exception:
+                    action_success = False
+                    raise
+
+                finally:
+                    self.policy.update_action_result(
+                        attacker_id=pending.event.source_ip,
+                        action=pending.instruction.action,
+                        success=action_success,
+                    )
+
                 if service == "FTP" and (
                     pending.honeytoken_status == "QUIT"
                     or data.strip().upper().startswith(b"QUIT")
                 ):
                     break
-                
+
                 if service in ("HTTP", "SSH"):
                     break
 
@@ -362,6 +388,7 @@ class NetworkListener:
             self._unregister_response_queue(connection_id)
             print(f"Closed connection {connection_id} from {addr}")
 
+
     def _detection_worker(self) -> None:
         while True:
             try:
@@ -401,11 +428,22 @@ class NetworkListener:
                 self._submit_telemetry("record_attacker_state", state)
 
                 stage = classify_stage(state)
-                #action = self.policy.select(stage)
                 action = None
 
                 if event.payload != b"" or settings.adaptive.enable_q_learning:
-                    action = self.policy.select(stage, state)
+                    response_queue = (
+                        self._get_response_queue(event.connection_id)
+                        if event.payload
+                        else None
+                    )
+
+                    action = self.policy.select(
+                        stage,
+                        state,
+                        store_experience=(
+                            bool(event.payload) and response_queue is not None
+                        ),
+                    )
                     # print("\n===== Q-TABLE =====")
                     # for q_state, actions in self.q_learning.q_table.items():
                     #     print(f"\nState: {q_state}")
@@ -416,11 +454,11 @@ class NetworkListener:
                     if event.payload != b"":
                         instruction = self.deception_engine.translate(action)
 
-                        response_queue = self._get_response_queue(
-                            event.connection_id
-                        )
-
                         if response_queue is not None:
+                            # print(
+                            #         f"[ENQUEUE] connection={event.connection_id}, "
+                            #         f"action={instruction.action.name}"
+                            #     )
                             response_queue.put(
                                 PendingResponse(
                                     event=event,
@@ -437,12 +475,11 @@ class NetworkListener:
                                 action=action,
                                 timestamp=event.timestamp,
                             )
-                                                
-                    else:
-                        print(
-                            "Response queue unavailable for "
-                            f"{event.connection_id}; instruction discarded."
-                        )
+                        else:
+                            print(
+                                "Response queue unavailable for "
+                                f"{event.connection_id}; instruction discarded."
+                            )
 
                 print(
                     f"Processed event: connection={event.connection_id}, "

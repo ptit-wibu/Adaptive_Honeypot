@@ -52,7 +52,8 @@ class RuleBasePolicy:
         reward = self.reward_calculator.calculate_reward(
             previous_state=pending["snapshot"],
             action=pending["action"],
-            next_state=next_snapshot
+            next_state=next_snapshot,
+            action_success=pending["action_success"]
         )
 
         self.q_learning.update(
@@ -61,6 +62,7 @@ class RuleBasePolicy:
             reward=reward,
             next_state=next_q_state
         )
+        print(f"[Q-LEARNING UPDATE] attacker={attacker_id}, stage={stage.name}")
         self.q_learning.print_q_table()  # In bảng Q-table sau khi cập nhật
 
     def _store_experience(
@@ -72,13 +74,15 @@ class RuleBasePolicy:
         self.pending_experiences[state.attacker_id] = {
             "state": q_state,
             "action": action,
-            "snapshot": AttackerSnapshot.from_state(state)
+            "snapshot": AttackerSnapshot.from_state(state),
+            "action_success": None
         }
 
     def select(
         self,
         stage: AttackStage,
-        state: AttackerState
+        state: AttackerState,
+        store_experience: bool = True
     ) -> AdaptiveAction:
 
         if not isinstance(stage, AttackStage):
@@ -130,11 +134,22 @@ class RuleBasePolicy:
             return AdaptiveAction.NORMAL
 
         # 7. Chỉ lưu action được Q-Learning lựa chọn
-        self._store_experience(
-            state=state,
-            q_state=q_state,
-            action=action
-        )
-
+        if store_experience:
+            self._store_experience(
+                state=state,
+                q_state=q_state,
+                action=action
+            )
         return action
+
+    def update_action_result(
+        self,
+        attacker_id: str,
+        action: AdaptiveAction,
+        success: bool | None
+    ) -> None:
+        pending = self.pending_experiences.get(attacker_id)
+
+        if pending is not None and pending["action"] == action:
+            pending["action_success"] = success
 

@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 
 from adaptive.action import AdaptiveAction
@@ -38,7 +37,7 @@ class RewardCalculator:
         previous_state: AttackerSnapshot,
         action: AdaptiveAction,
         next_state: AttackerSnapshot,
-        action_success: bool = True
+        action_success: bool | None = None
     ) -> float:
 
         if not isinstance(previous_state, AttackerSnapshot):
@@ -50,7 +49,8 @@ class RewardCalculator:
         if not isinstance(action, AdaptiveAction):
             raise TypeError("action must be AdaptiveAction")
 
-        if not action_success:
+        # Chỉ phạt khi có bằng chứng action thất bại
+        if action_success is False:
             return self.action_failure_penalty
 
         reward = 0.0
@@ -60,14 +60,12 @@ class RewardCalculator:
             reward += self.interaction_reward
 
         # Phát hiện hành vi mới
-        new_behaviors = (
-            next_state.behaviors - previous_state.behaviors
-        )
+        new_behaviors = next_state.behaviors - previous_state.behaviors
 
         if new_behaviors:
             reward += self.new_behavior_reward
 
-        # Attacker kích hoạt honeytoken
+        # Attacker kích hoạt honeytoken lần đầu
         if (
             not previous_state.honeytoken_triggered
             and next_state.honeytoken_triggered
