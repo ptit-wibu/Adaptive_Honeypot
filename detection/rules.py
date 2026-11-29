@@ -31,8 +31,10 @@ class DetectionEvidence:
 
 @dataclass
 class AttackerHistory:
-    port_events: deque = field(default_factory=deque) #(timpestamp, port)
+    port_events: deque = field(default_factory=deque) #(timestamp, port)
     connection_events: deque = field(default_factory=deque)
+    # (timestamp, service, success, connection_id)
+    auth_attempt_events: deque = field(default_factory=deque)
 
 
 #đảm bảo quy tắc đều tuân theo khuôn mẫu
@@ -170,33 +172,67 @@ class FloodAttackRule(BaseRule):
         return None
 
 class BruteForceRule(BaseRule):
-    def __init__(self,attempt_threshold: int | None = None,time_window: float | None = None
+    def __init__(
+        self,
+        attempt_threshold: int | None = None,
+        time_window: float | None = None,
     ):
         config = settings.detection
-
         self.attempt_threshold = (
             attempt_threshold
             if attempt_threshold is not None
             else config.brute_force_attempt_threshold
         )
-
         self.time_window = (
             time_window
             if time_window is not None
             else config.brute_force_time_window
         )
 
-    def evaluate(
+    def evaluate_auth_attempt(
         self,
         event: NetworkEvent,
-        history: AttackerHistory
+        history: AttackerHistory,
+        service: str,
+        success: bool,
     ) -> DetectionEvidence | None:
-        authentication_ports = [21,22,80,443]
+        """Detect repeated failed logins using actual authentication results."""
         current_time = event.timestamp
-        recent_attempts = [(timestamp, port) for timestamp, port in history.port_events
-        if (current_time - timestamp).total_seconds() <= self.time_window and port in authentication_ports]
+        cutoff = current_time - datetime.timedelta(seconds=self.time_window)
 
-        if len(recent_attempts) >= self.attempt_threshold:
+        # Prune old attempts before adding the current result.
+        while (
+            history.auth_attempt_events
+            and history.auth_attempt_events[0][0] < cutoff
+        ):
+            history.auth_attempt_events.popleft()
+
+        service = service.strip().upper()
+        previous_failures = sum(
+            1
+            for _, item_service, item_success, _ in history.auth_attempt_events
+            if item_service == service and not item_success
+        )
+
+        history.auth_attempt_events.append((
+            current_time, service, bool(success), event.connection_id
+        ))
+
+        # Successful authentication is recorded, but never counted as a failure.
+        if success:
+            return None
+
+        recent_failures = [
+            item for item in history.auth_attempt_events
+            if item[1] == service and not item[2]
+        ]
+
+        # Emit once when the threshold is crossed, avoiding one alert per
+        # subsequent failed password in the same time window.
+        if (
+            previous_failures < self.attempt_threshold
+            and len(recent_failures) >= self.attempt_threshold
+        ):
             return DetectionEvidence(
                 rule_name="BRUTE_FORCE",
                 severity=RuleSeverity.HIGH,
@@ -204,12 +240,26 @@ class BruteForceRule(BaseRule):
                 timestamp=current_time,
                 connection_id=event.connection_id,
                 details={
-                    "attempt_count": len(recent_attempts),
+                    "service": service,
+                    "failed_attempts": len(recent_failures),
                     "time_window": self.time_window,
-                    "attempt_threshold": self.attempt_threshold
-                }
+                    "attempt_threshold": self.attempt_threshold,
+                    "successful_attempts": sum(
+                        1 for item in history.auth_attempt_events
+                        if item[1] == service and item[2]
+                    ),
+                },
             )
 
+        return None
+
+    def evaluate(
+        self,
+        event: NetworkEvent,
+        history: AttackerHistory,
+    ) -> DetectionEvidence | None:
+        # Brute-force detection must receive an explicit auth result.
+        # A TCP connection or a USER/PASS-looking payload alone is not enough.
         return None
 
 class SQLInjectionRule(BaseRule):

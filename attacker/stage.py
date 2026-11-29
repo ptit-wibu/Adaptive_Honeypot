@@ -40,18 +40,19 @@ def classify_stage(state: AttackerState) -> AttackStage:
         state.current_stage = AttackStage.POST_EXPLOITATION.value
         return AttackStage.POST_EXPLOITATION
 
-    if not state.behavior_history:
-        return AttackStage(state.current_stage)
+    # Ưu tiên hành vi có ý nghĩa phân loại stage cao hơn
+    behaviors = {
+        item["behavior"].upper()
+        for item in state.behavior_history
+    }
 
-    latest_behavior = state.behavior_history[-1]["behavior"].upper()
-
-    if latest_behavior in EXPLOIT_BEHAVIORS:
+    if behaviors & EXPLOIT_BEHAVIORS:
         state.current_stage = AttackStage.EXPLOITATION.value
 
-    elif latest_behavior == "BRUTE_FORCE":
+    elif "BRUTE_FORCE" in behaviors:
         state.current_stage = AttackStage.INITIAL_ACCESS.value
 
-    elif latest_behavior == "PORT_SCAN":
+    elif "PORT_SCAN" in behaviors:
         state.current_stage = AttackStage.RECONNAISSANCE.value
 
     return AttackStage(state.current_stage)

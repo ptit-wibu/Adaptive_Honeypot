@@ -203,6 +203,26 @@ class ServiceSimulator:
 
         return byte_values('services', 'ftp_guided')['default']
 
+    def build_ssh_shell_response(self, source_ip: str, payload: bytes) -> bytes:
+        """Return a YAML-backed fake-shell result; never execute host commands."""
+        if not isinstance(payload, bytes):
+            raise TypeError("Payload must be bytes.")
+
+        command = payload.strip()
+        if not command:
+            return b""
+
+        simulated = self._get_post_exploitation_response(
+            source_ip=source_ip,
+            payload=command,
+        )
+        if simulated is not None:
+            return simulated
+
+        # Keep unknown commands inside the simulated environment.
+        command_text = command.decode("utf-8", errors="replace").split()[0]
+        return f"bash: {command_text}: command not found".encode("utf-8")
+
     def build_response(
         self,
         instruction: Any,

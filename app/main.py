@@ -18,7 +18,8 @@ class RequestHandler(WSGIRequestHandler):
         if keyword.lower() == 'server' and value == self.version_string():
             return
         super().send_header(keyword, value)
-
+    def log_message(self, format, *args):
+        pass
 
 def main() -> None:
     listener = NetworkListener()

@@ -229,8 +229,30 @@ class DeceptionEngine:
             instruction.metadata.update(normal_instruction.metadata)
             return response
 
+        # SSH commands use the YAML-backed simulated shell. No host command runs.
+        if service == "SSH":
+            if action == AdaptiveAction.HONEYTOKEN_DECEPTION:
+                honeytoken_response = self._build_honeytoken_response(
+                    source_ip=source_ip,
+                    payload=payload,
+                    evidences=evidences,
+                )
+                if honeytoken_response is not None:
+                    return honeytoken_response
+            return self.service_simulator.build_ssh_shell_response(
+                source_ip=source_ip,
+                payload=payload,
+            )
+
         # Recognized HTTP resources keep their content regardless of banner policy.
-        if service == 'HTTP' and http_request is not None:
+        if (
+            service == 'HTTP'
+            and http_request is not None
+            and action not in (
+                AdaptiveAction.GUIDED_RESPONSE,
+                AdaptiveAction.TEMPORARY_BANNER
+            )
+        ):
             response = self.http_runtime.prepare(
                 **http_request,
                 credential_supplier=lambda: self.honeytoken_manager.get_credentials_for_attacker(source_ip))
@@ -336,7 +358,12 @@ class DeceptionEngine:
         if not isinstance(service, str):
             raise TypeError("Service must be a string.")
 
-        if service.strip().upper() != "FTP":
+        service_name = service.strip().upper()
+
+        if service_name == "SSH" and payload.strip() == b"SSH_LOGIN_SUCCESS":
+            return "LOGIN_SUCCESS"
+
+        if service_name != "FTP":
             return "NO_MATCH"
 
         return self.honeytoken_manager.process_ftp_command(

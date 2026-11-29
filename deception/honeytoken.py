@@ -193,6 +193,16 @@ class HoneytokenManager:
         )
         return True
 
+    def check_ssh_credentials(
+        self, source_ip: str, username: str, password: str,
+        connection_id: Optional[str] = None,
+    ) -> bool:
+        """Validate SSH credentials against the per-attacker shared honeytoken."""
+        return self.check_decoy_credentials(
+            source_ip=source_ip, username=username, password=password,
+            service="SSH", connection_id=connection_id,
+        )
+
     def process_ftp_command(
         self,
         source_ip: str,
@@ -248,7 +258,7 @@ class HoneytokenManager:
             username = self._pending_usernames.get(session_key)
 
         if username is None:
-            return "NO_MATCH"
+            return "AUTH_FAILED"
 
         authenticated = self.check_decoy_credentials(
             source_ip=session_key[0],
@@ -259,7 +269,7 @@ class HoneytokenManager:
         )
 
         if not authenticated:
-            return "NO_MATCH"
+            return "AUTH_FAILED"
 
         with self._lock:
             self._authenticated_sessions.add(session_key)

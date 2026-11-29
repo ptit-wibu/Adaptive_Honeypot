@@ -239,6 +239,14 @@ templates:
 
     FTP_PASSWORD={password}
 
+    SSH_HOST=127.0.0.1
+
+    SSH_PORT=22
+
+    SSH_USERNAME={username}
+
+    SSH_PASSWORD={password}
+
     '
   shell_whoami: '{username}
 
@@ -337,6 +345,13 @@ filesystem:
 
     FTP_PASSWORD=${password}
 
+    SSH_HOST=127.0.0.1
+
+    SSH_PORT=22
+
+    SSH_USERNAME=${username}
+
+    SSH_PASSWORD=${password}
     '
   files:
     env_file:
@@ -628,5 +643,10 @@ web:
       \n<p>The requested URL ${target} was not found on this server.</p>\r\n<hr><center>${server_header}</center>\r\
       \n</body>\r\n</html>"
 http:
-  port: 80
+  port: 8080
   database_path: data/decoy.sqlite3
+
+
+# Credentials are intentionally fake and only valid inside this honeypot.
+ssh:
+  host_key_path: data/ssh_host_key

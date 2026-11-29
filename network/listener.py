@@ -8,11 +8,13 @@ import threading
 
 from dataclasses import dataclass
 from typing import Optional
+from adaptive.action import AdaptiveAction
 from config.settings import settings
-from config.decoy_world import byte_values
+from config.decoy_world import byte_values, value
 from detection.rules import DetectionEvidence
 from network.events import NetworkEvent
 from deception.engines import DeceptionEngine, DeceptionInstruction
+from deception.ssh_server import SSHHoneypotServer
 from detection.detector import RuleEngine
 from attacker.tracker import AttackerTracker
 from attacker.stage import classify_stage
@@ -73,6 +75,8 @@ class NetworkListener:
             q_learning=self.q_learning
         )
         self.deception_engine = DeceptionEngine()
+        self.ssh_server = None
+        self.ssh_server_lock = threading.Lock()
 
         self.database = Database()
         self.telemetry = TelemetryCollector(self.database)
@@ -222,6 +226,189 @@ class NetworkListener:
         return b"\r\n".join(headers) + b"\r\n\r\n" + response
 
 
+    def _get_ssh_server(self) -> SSHHoneypotServer:
+        """Create one shared SSH server and host key, safely across workers."""
+        with self.ssh_server_lock:
+            if self.ssh_server is None:
+                host_key_path = value("ssh", "host_key_path")
+                self.ssh_server = SSHHoneypotServer(
+                    host_key_path=host_key_path,
+                )
+            return self.ssh_server
+
+    def _record_ssh_auth_attempt(
+        self,
+        addr,
+        connection_id: str,
+        success: bool,
+    ) -> None:
+        """Queue the actual result of one SSH password-auth attempt."""
+        event = NetworkEvent(
+            timestamp=datetime.datetime.now(datetime.timezone.utc),
+            source_ip=addr[0],
+            source_port=addr[1],
+            destination_port=22,
+            protocol="AUTH",
+            payload=b"AUTH_SUCCESS" if success else b"AUTH_FAILED",
+            connection_id=connection_id,
+        )
+        self.event_queue.put(event)
+
+    def _process_ssh_login(
+        self,
+        addr,
+        connection_id: str,
+    ) -> None:
+        """Record a successful SSH login using the same state transition as FTP."""
+        event = NetworkEvent(
+            timestamp=datetime.datetime.now(datetime.timezone.utc),
+            source_ip=addr[0],
+            source_port=addr[1],
+            destination_port=22,
+            protocol="TCP",
+            payload=b"SSH_LOGIN_SUCCESS",
+            connection_id=connection_id,
+        )
+        self.event_queue.put(event)
+
+        response_queue = self._get_response_queue(connection_id)
+        if response_queue is None:
+            return
+
+        try:
+            pending = response_queue.get(
+                timeout=settings.network.response_timeout
+            )
+        except queue.Empty:
+            print(f"SSH login processing timeout: {connection_id}")
+            return
+
+        if pending.event is not event:
+            print(f"SSH login event mismatch: {connection_id}")
+            return
+
+        # Authentication itself is handled by Paramiko; the policy event is
+        # consumed here so it cannot remain in the per-connection queue.
+        self.policy.update_action_result(
+            attacker_id=addr[0],
+            action=pending.instruction.action,
+            success=True,
+        )
+
+    def _process_ssh_command(
+        self,
+        command: bytes,
+        addr,
+        connection_id: str,
+    ) -> bytes:
+        """Route an SSH shell command through the existing detection/policy path."""
+        event = NetworkEvent(
+            timestamp=datetime.datetime.now(datetime.timezone.utc),
+            source_ip=addr[0],
+            source_port=addr[1],
+            destination_port=22,
+            protocol="TCP",
+            payload=command,
+            connection_id=connection_id,
+        )
+
+        response_queue = self._get_response_queue(connection_id)
+        if response_queue is None:
+            raise RuntimeError(
+                f"SSH response queue unavailable: {connection_id}"
+            )
+
+        self.event_queue.put(event)
+
+        try:
+            pending = response_queue.get(
+                timeout=settings.network.response_timeout
+            )
+        except queue.Empty as exc:
+            raise TimeoutError(
+                f"SSH response timeout: {connection_id}"
+            ) from exc
+
+        if pending.event is not event:
+            raise RuntimeError(
+                f"SSH response/event mismatch: {connection_id}"
+            )
+
+        action_success = None
+        try:
+            response = self.deception_engine.build_response(
+                instruction=pending.instruction,
+                source_ip=addr[0],
+                service="SSH",
+                payload=command,
+                evidences=pending.evidences,
+            )
+            if response is None:
+                raise RuntimeError(
+                    f"SSH command produced no response: {command!r}"
+                )
+            action_success = True
+            return response
+        except Exception:
+            action_success = False
+            raise
+        finally:
+            self.policy.update_action_result(
+                attacker_id=addr[0],
+                action=pending.instruction.action,
+                success=action_success,
+            )
+
+    def _check_ssh_credentials(
+        self,
+        addr,
+        connection_id: str,
+        username: str,
+        password: str,
+    ) -> bool:
+        success = self.deception_engine.honeytoken_manager.check_ssh_credentials(
+            source_ip=addr[0],
+            username=username,
+            password=password,
+            connection_id=connection_id,
+        )
+        self._record_ssh_auth_attempt(
+            addr=addr,
+            connection_id=connection_id,
+            success=success,
+        )
+        return success
+
+    def _run_ssh_session(
+        self,
+        client_socket: socket.socket,
+        addr,
+        connection_id: str,
+    ) -> None:
+        banner = self.deception_engine.banner_provider.get_banner(
+            source_ip=addr[0],
+            service="SSH",
+        )
+        self._get_ssh_server().handle_client(
+            client_socket=client_socket,
+            ssh_banner=banner,
+            command_handler=lambda command: self._process_ssh_command(
+                command=command,
+                addr=addr,
+                connection_id=connection_id,
+            ),
+            login_handler=lambda: self._process_ssh_login(
+                addr=addr,
+                connection_id=connection_id,
+            ),
+            auth_handler=lambda username, password: self._check_ssh_credentials(
+                addr=addr,
+                connection_id=connection_id,
+                username=username,
+                password=password,
+            ),
+        )
+
     def _handle_connection(
         self,
         client_socket: socket.socket,
@@ -234,18 +421,51 @@ class NetworkListener:
             destination_port = client_socket.getsockname()[1]
             service = self._get_service(destination_port)
 
+            if service == "SSH":
+                self._run_ssh_session(
+                    client_socket=client_socket,
+                    addr=addr,
+                    connection_id=connection_id,
+                )
+                return
+
             self._send_initial_banner(
                 client_socket=client_socket,
                 source_ip=addr[0],
                 service=service,
             )
 
+            ftp_buffer = b""
+            
             while True:
-                data = client_socket.recv(settings.network.receive_buffer_size)
+                # data = client_socket.recv(settings.network.receive_buffer_size)
 
-                if not data:
-                    break
+                # if not data:
+                #     break
+                if service == "FTP":
+                    while b"\r\n" not in ftp_buffer:
+                        chunk = client_socket.recv(
+                            settings.network.receive_buffer_size
+                        )
 
+                        if not chunk:
+                            break
+
+                        ftp_buffer += chunk
+
+                    if b"\r\n" not in ftp_buffer:
+                        break
+
+                    data, ftp_buffer = ftp_buffer.split(b"\r\n", 1)
+
+                else:
+                    data = client_socket.recv(
+                        settings.network.receive_buffer_size
+                    )
+
+                    if not data:
+                        break
+                    
                 event = NetworkEvent(
                     timestamp=datetime.datetime.now(datetime.timezone.utc),
                     source_ip=addr[0],
@@ -278,13 +498,6 @@ class NetworkListener:
                 if pending.event is not event:
                     print(f"Response/event mismatch: {connection_id}")
                     break
-
-                print(
-                    f"[Response] action={pending.instruction.action.name}, "
-                    f"service={service}, "
-                    f"payload={pending.event.payload!r}, "
-                    f"evidences={[e.rule_name for e in pending.evidences]}"
-                )
 
                 # Theo dõi kết quả thực thi action
                 action_success = None
@@ -334,11 +547,12 @@ class NetworkListener:
                     raise
 
                 finally:
-                    self.policy.update_action_result(
-                        attacker_id=pending.event.source_ip,
-                        action=pending.instruction.action,
-                        success=action_success,
-                    )
+                    if service != "FTP":
+                        self.policy.update_action_result(
+                            attacker_id=pending.event.source_ip,
+                            action=pending.instruction.action,
+                            success=action_success,
+                        )
 
                 if service == "FTP" and (
                     pending.honeytoken_status == "QUIT"
@@ -386,20 +600,58 @@ class NetworkListener:
                     self.client_sockets.remove(client_socket)
 
             self._unregister_response_queue(connection_id)
-            print(f"Closed connection {connection_id} from {addr}")
 
 
     def _detection_worker(self) -> None:
         while True:
             try:
                 event = self.event_queue.get(timeout=1)
+                print(
+                    f"[Payload] connection={event.connection_id}, "
+                    f"port={event.destination_port}, "
+                    f"payload={event.payload}"
+                )
             except queue.Empty:
                 if not self.is_listening:
                     break
                 continue
 
             try:
-                evidences = self.rule_engine.process_event(event)
+                is_auth_event = event.protocol == "AUTH"
+
+                if is_auth_event:
+                    auth_service = self._get_service(event.destination_port) or "UNKNOWN"
+                    evidences = self.rule_engine.process_auth_attempt(
+                        event=event,
+                        service=auth_service,
+                        success=(event.payload == b"AUTH_SUCCESS"),
+                    )
+                    honeytoken_status = "NO_MATCH"
+                else:
+                    evidences = self.rule_engine.process_event(event)
+                    honeytoken_status = self.deception_engine.process_honeytoken_interaction(
+                        source_ip=event.source_ip,
+                        service=self._get_service(event.destination_port) or "UNKNOWN",
+                        connection_id=event.connection_id,
+                        payload=event.payload,
+                    )
+
+                    # FTP authentication outcome is known only after the
+                    # honeytoken manager validates the submitted credentials.
+                    ftp_command = event.payload.strip().split(maxsplit=1)
+                    if (
+                        event.destination_port == 21
+                        and ftp_command
+                        and ftp_command[0].upper() == b"PASS"
+                        and honeytoken_status in {"AUTH_FAILED", "LOGIN_SUCCESS"}
+                    ):
+                        auth_evidences = self.rule_engine.process_auth_attempt(
+                            event=event,
+                            service="FTP",
+                            success=(honeytoken_status == "LOGIN_SUCCESS"),
+                        )
+                        evidences.extend(auth_evidences)
+
                 state = self.attacker_tracker.update_from_event(event)
 
                 self._submit_telemetry("record_event", event)
@@ -412,13 +664,6 @@ class NetworkListener:
                         evidence
                     )
 
-                honeytoken_status = self.deception_engine.process_honeytoken_interaction(
-                    source_ip=event.source_ip,
-                    service=self._get_service(event.destination_port) or "UNKNOWN",
-                    connection_id=event.connection_id,
-                    payload=event.payload,
-                )
-
                 if honeytoken_status == "LOGIN_SUCCESS":
                     state = self.attacker_tracker.mark_honeytoken_triggered(
                         attacker_id=event.source_ip,
@@ -428,71 +673,57 @@ class NetworkListener:
                 self._submit_telemetry("record_attacker_state", state)
 
                 stage = classify_stage(state)
+                response_queue = (
+                    self._get_response_queue(event.connection_id)
+                    if event.payload and not is_auth_event
+                    else None
+                )
+
                 action = None
+                # Empty payload events only register the connection/port.
+                # They must not create an UNKNOWN Q-learning decision.
+                if event.payload and not is_auth_event:
+                    if event.destination_port == 21:
+                        action = AdaptiveAction.NORMAL
+                    else:
+                        action = self.policy.select(
+                            stage,
+                            state,
+                            store_experience=(response_queue is not None),
+                        )
 
-                if event.payload != b"" or settings.adaptive.enable_q_learning:
-                    response_queue = (
-                        self._get_response_queue(event.connection_id)
-                        if event.payload
-                        else None
+                if event.payload and response_queue is not None and action is not None:
+                    instruction = self.deception_engine.translate(action)
+                    response_queue.put(
+                        PendingResponse(
+                            event=event,
+                            instruction=instruction,
+                            evidences=evidences,
+                            honeytoken_status=honeytoken_status,
+                        )
                     )
 
-                    action = self.policy.select(
-                        stage,
-                        state,
-                        store_experience=(
-                            bool(event.payload) and response_queue is not None
-                        ),
+                    self._submit_telemetry(
+                        "record_response",
+                        source_ip=event.source_ip,
+                        connection_id=event.connection_id,
+                        action=instruction.action,
+                        timestamp=event.timestamp,
                     )
-                    # print("\n===== Q-TABLE =====")
-                    # for q_state, actions in self.q_learning.q_table.items():
-                    #     print(f"\nState: {q_state}")
-                    #     for q_action, q_value in actions.items():
-                    #         print(f"  {q_action.name}: {q_value:.4f}")
 
-                    # print("Epsilon:", self.q_learning.epsilon)
-                    if event.payload != b"":
-                        instruction = self.deception_engine.translate(action)
-
-                        if response_queue is not None:
-                            # print(
-                            #         f"[ENQUEUE] connection={event.connection_id}, "
-                            #         f"action={instruction.action.name}"
-                            #     )
-                            response_queue.put(
-                                PendingResponse(
-                                    event=event,
-                                    instruction=instruction,
-                                    evidences=evidences,
-                                    honeytoken_status=honeytoken_status,
-                                )
-                            )
-
-                            self._submit_telemetry(
-                                "record_response",
-                                source_ip=event.source_ip,
-                                connection_id=event.connection_id,
-                                action=action,
-                                timestamp=event.timestamp,
-                            )
-                        else:
-                            print(
-                                "Response queue unavailable for "
-                                f"{event.connection_id}; instruction discarded."
-                            )
-
-                print(
-                    f"Processed event: connection={event.connection_id}, "
-                    f"attacker={event.source_ip}, "
-                    #f"stage={stage.name}, action={action.name}, "
-                    f"stage={stage.name}, "
-                    f"action={action.name if action else 'NO_RESPONSE'}, "                  
-                    f"evidences={len(evidences)}"
-                )
-                print(
-                    f"Evidence rules: "
-                    f"{[evidence.rule_name for evidence in evidences]}"
-                )
+                if evidences:
+                    rule_names = ", ".join(
+                        evidence.rule_name for evidence in evidences
+                    )
+                    severities = ", ".join(
+                        sorted({evidence.severity.name for evidence in evidences})
+                    )
+                    print(
+                        f"[DETECTION] ip={event.source_ip} "
+                        f"port={event.destination_port} "
+                        f"stage={stage.name} "
+                        f"severity={severities} rules={rule_names}"
+                    )
 
             except Exception as exc:
                 print(
@@ -614,10 +845,7 @@ class NetworkListener:
 
                         worker_thread.start()
 
-                        print(
-                            f"Connection from {addr} on port {port} "
-                            f"(ID: {connection_id})"
-                        )
+                        print(f"[CONNECT] ip={addr[0]} port={port}")
 
                     except OSError as exc:
                         if self.is_listening:

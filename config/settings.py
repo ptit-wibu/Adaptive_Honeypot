@@ -20,11 +20,11 @@ class NetworkSettings:
     )
 
     infrastructure_ghost_ports: tuple[int, ...] = (
-        445, 3389, 5900, 9200, 11211
+        445, 5900, 9200, 11211, 27017, 5000, 8443
     )
 
     selected_database_ports: int = 2
-    selected_infrastructure_ports: int = 2
+    selected_infrastructure_ports: int = 4
 
     random_ghost_port_count: int = 10
     random_ghost_port_min: int = 1024

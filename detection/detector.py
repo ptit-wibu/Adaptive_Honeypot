@@ -69,6 +69,29 @@ class RuleEngine:
             history.connection_events.append((event.timestamp, event.connection_id))
 
 
+    def process_auth_attempt(
+        self,
+        event: NetworkEvent,
+        service: str,
+        success: bool,
+    ) -> list[DetectionEvidence]:
+        """Record one confirmed authentication result and evaluate brute force."""
+        history = self._get_history(event.source_ip)
+        evidences: list[DetectionEvidence] = []
+
+        for rule in self.rules:
+            if isinstance(rule, BruteForceRule):
+                evidence = rule.evaluate_auth_attempt(
+                    event=event,
+                    history=history,
+                    service=service,
+                    success=success,
+                )
+                if evidence is not None:
+                    evidences.append(evidence)
+
+        return evidences
+
     def process_event(
         self,
         event: NetworkEvent
@@ -76,20 +99,6 @@ class RuleEngine:
 
         history = self._get_history(event.source_ip)
         self._update_history(event, history)
-        print(
-            f"[History] attacker={event.source_ip}, "
-            f"connection={event.connection_id}, "
-            f"payload_empty={event.payload == b''}, "
-            f"ports={sorted({port for _, port in history.port_events})}, "
-            f"connections={len(history.connection_events)}"
-        )
-        
-        print(
-            f"[Payload] connection={event.connection_id}, "
-            f"port={event.destination_port}, "
-            f"payload={event.payload!r}"
-        )
-
         evidences: list[DetectionEvidence] = []
         for rule in self.rules:
             evidence = rule.evaluate(event, history)
