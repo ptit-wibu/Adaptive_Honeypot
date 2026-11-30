@@ -1,0 +1,275 @@
+
+import sqlite3
+import json
+
+from pathlib import Path
+from datetime import datetime
+from typing import Any
+
+from network.events import NetworkEvent
+from detection.rules import DetectionEvidence
+from attacker.state import AttackerState
+from adaptive.action import AdaptiveAction
+from contextlib import contextmanager
+
+class Database:
+    def __init__(self, db_path: str = "data/honeypot.db"):
+        self.db_path = db_path
+
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+
+        self.initialize()
+
+    @contextmanager
+    def _connect(self):
+        conn = sqlite3.connect(
+            self.db_path,
+            timeout=30
+        )
+        conn.row_factory = sqlite3.Row
+
+        try:
+            conn.execute("PRAGMA busy_timeout = 30000")
+
+            yield conn
+            conn.commit()
+
+        except Exception:
+            conn.rollback()
+            raise
+
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _serialize_datetime(value: datetime | None):
+        if value is None:
+            return None
+        return value.isoformat()
+
+    @staticmethod
+    def _serialize_json(value: Any):
+        return json.dumps(value, ensure_ascii=False, default=str)
+
+    def initialize(self):
+        with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS network_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    source_ip TEXT NOT NULL,
+                    source_port INTEGER NOT NULL,
+                    destination_port INTEGER NOT NULL,
+                    protocol TEXT NOT NULL,
+                    payload BLOB,
+                    connection_id TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_events_source_ip
+                ON network_events(source_ip);
+
+                CREATE INDEX IF NOT EXISTS idx_events_timestamp
+                ON network_events(timestamp);
+
+                CREATE TABLE IF NOT EXISTS detection_results (
+                    detection_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rule_name TEXT NOT NULL,
+                    severity TEXT,
+                    source_ip TEXT NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    connection_id TEXT NOT NULL,
+                    details TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_detection_source_ip
+                ON detection_results(source_ip);
+
+                CREATE INDEX IF NOT EXISTS idx_detection_connection
+                ON detection_results(connection_id);
+
+                CREATE TABLE IF NOT EXISTS attacker_states (
+                    attacker_id TEXT PRIMARY KEY,
+                    first_seen TEXT NOT NULL,
+                    last_seen TEXT,
+                    connection_count INTEGER NOT NULL,
+                    unique_ports TEXT,
+                    behaviors TEXT,
+                    behavior_history TEXT,
+                    scan_count INTEGER NOT NULL,
+                    brute_force_count INTEGER NOT NULL,
+                    exploit_count INTEGER NOT NULL,
+                    interaction_count INTEGER NOT NULL,
+                    honeytoken_triggered INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS adaptive_responses (
+                    response_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_ip TEXT NOT NULL,
+                    connection_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_responses_source_ip
+                ON adaptive_responses(source_ip);
+            """)
+
+    def save_network_event(self, event: NetworkEvent) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute("""
+                INSERT INTO network_events (
+                    timestamp, source_ip, source_port,
+                    destination_port, protocol, payload, connection_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                self._serialize_datetime(event.timestamp),
+                event.source_ip,
+                event.source_port,
+                event.destination_port,
+                event.protocol,
+                sqlite3.Binary(event.payload),
+                event.connection_id
+            ))
+
+            return cursor.lastrowid
+
+    def save_detection(self, evidence: DetectionEvidence) -> int:
+        severity = (
+            evidence.severity.value
+            if evidence.severity is not None
+            else None
+        )
+
+        with self._connect() as conn:
+            cursor = conn.execute("""
+                INSERT INTO detection_results (
+                    rule_name, severity, source_ip,
+                    timestamp, connection_id, details
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                evidence.rule_name,
+                severity,
+                evidence.source_ip,
+                self._serialize_datetime(evidence.timestamp),
+                evidence.connection_id,
+                self._serialize_json(evidence.details)
+            ))
+
+            return cursor.lastrowid
+
+    def save_attacker_state(self, state: AttackerState):
+        with self._connect() as conn:
+            conn.execute("""
+                INSERT INTO attacker_states (
+                    attacker_id, first_seen, last_seen,
+                    connection_count, unique_ports, behaviors,
+                    behavior_history, scan_count, brute_force_count,
+                    exploit_count, interaction_count, honeytoken_triggered
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+                ON CONFLICT(attacker_id) DO UPDATE SET
+                    first_seen = excluded.first_seen,
+                    last_seen = excluded.last_seen,
+                    connection_count = excluded.connection_count,
+                    unique_ports = excluded.unique_ports,
+                    behaviors = excluded.behaviors,
+                    behavior_history = excluded.behavior_history,
+                    scan_count = excluded.scan_count,
+                    brute_force_count = excluded.brute_force_count,
+                    exploit_count = excluded.exploit_count,
+                    interaction_count = excluded.interaction_count,
+                    honeytoken_triggered = excluded.honeytoken_triggered
+            """, (
+                state.attacker_id,
+                self._serialize_datetime(state.first_seen),
+                self._serialize_datetime(state.last_seen),
+                state.connection_count,
+                self._serialize_json(sorted(state.unique_ports)),
+                self._serialize_json(sorted(state.behaviors)),
+                self._serialize_json(state.behavior_history),
+                state.scan_count,
+                state.brute_force_count,
+                state.exploit_count,
+                state.interaction_count,
+                int(state.honeytoken_triggered)
+            ))
+
+    def save_adaptive_response(
+        self,
+        source_ip: str,
+        connection_id: str,
+        action: AdaptiveAction,
+        timestamp: datetime
+    ) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute("""
+                INSERT INTO adaptive_responses (
+                    source_ip, connection_id, action, timestamp
+                )
+                VALUES (?, ?, ?, ?)
+            """, (
+                source_ip,
+                connection_id,
+                action.value,
+                self._serialize_datetime(timestamp)
+            ))
+
+            return cursor.lastrowid
+
+    def get_attacker_events(self, attacker_ip: str):
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT * FROM network_events
+                WHERE source_ip = ?
+                ORDER BY timestamp ASC
+            """, (attacker_ip,)).fetchall()
+
+            return [dict(row) for row in rows]
+
+    def get_attacker_detections(self, attacker_ip: str):
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT * FROM detection_results
+                WHERE source_ip = ?
+                ORDER BY timestamp ASC
+            """, (attacker_ip,)).fetchall()
+
+            return [
+                {
+                    **dict(row),
+                    "details": json.loads(row["details"])
+                    if row["details"] else {}
+                }
+                for row in rows
+            ]
+
+    def get_attacker_state(self, attacker_ip: str):
+        with self._connect() as conn:
+            row = conn.execute("""
+                SELECT * FROM attacker_states
+                WHERE attacker_id = ?
+            """, (attacker_ip,)).fetchone()
+
+            if row is None:
+                return None
+
+            result = dict(row)
+
+            for field in (
+                "unique_ports",
+                "behaviors",
+                "behavior_history"
+            ):
+                result[field] = json.loads(result[field] or "[]")
+
+            result["honeytoken_triggered"] = bool(
+                result["honeytoken_triggered"]
+            )
+
+            return result
