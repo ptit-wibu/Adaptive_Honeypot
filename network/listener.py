@@ -240,6 +240,8 @@ class NetworkListener:
         self,
         addr,
         connection_id: str,
+        username: str,
+        password: str,
         success: bool,
     ) -> None:
         """Queue the actual result of one SSH password-auth attempt."""
@@ -249,7 +251,11 @@ class NetworkListener:
             source_port=addr[1],
             destination_port=22,
             protocol="AUTH",
-            payload=b"AUTH_SUCCESS" if success else b"AUTH_FAILED",
+            payload=(
+                f"AUTH_SUCCESS|USERNAME={username}|PASSWORD={password}".encode()
+                if success else
+                f"AUTH_FAILED|USERNAME={username}|PASSWORD={password}".encode()
+            ),
             connection_id=connection_id,
         )
         self.event_queue.put(event)
@@ -372,9 +378,22 @@ class NetworkListener:
             password=password,
             connection_id=connection_id,
         )
+
+        result = "AUTH_SUCCESS" if success else "AUTH_FAILED"
+
+        print(
+            f"[SSH_AUTH] connection={connection_id}, "
+            f"ip={addr[0]}, "
+            f"username={username}, "
+            f"password={password}, "
+            f"result={result}"
+        )
+
         self._record_ssh_auth_attempt(
             addr=addr,
             connection_id=connection_id,
+            username=username,
+            password=password,
             success=success,
         )
         return success
@@ -428,6 +447,28 @@ class NetworkListener:
                     connection_id=connection_id,
                 )
                 return
+
+            # The TCP connect event is processed by DetectionWorker before
+            # the first banner/response is sent. This lets PortScan detection
+            # drive the existing Policy -> Deception path.
+            connection_queue = self._get_response_queue(connection_id)
+            if connection_queue is None:
+                return
+            try:
+                connection_pending = connection_queue.get(
+                    timeout=settings.network.response_timeout
+                )
+            except queue.Empty:
+                print(f"Timeout waiting for connection policy: {connection_id}")
+                return
+
+            if connection_pending.event.payload != b"":
+                print(f"Unexpected connection event for {connection_id}")
+                return
+
+            self.deception_engine.apply_connection_action(
+                connection_pending.instruction
+            )
 
             self._send_initial_banner(
                 client_socket=client_socket,
@@ -507,6 +548,16 @@ class NetworkListener:
                         response = byte_values(
                             'listener', 'ftp_session'
                         )['login_success']
+
+                    elif service == "FTP" and pending.honeytoken_status == "AUTH_FAILED":
+                        response = byte_values(
+                            'services', 'ftp_protocol'
+                        )['pass']
+
+                    elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
+                        response = self.deception_engine.build_ftp_post_login_response(
+                            pending.event.payload
+                        )
 
                     elif service == "FTP" and pending.honeytoken_status == "POST_LOGIN_ALLOWED":
                         response = self.deception_engine.build_ftp_post_login_response(
@@ -621,11 +672,15 @@ class NetworkListener:
 
                 if is_auth_event:
                     auth_service = self._get_service(event.destination_port) or "UNKNOWN"
+
+                    success = event.payload.startswith(b"AUTH_SUCCESS|")
+
                     evidences = self.rule_engine.process_auth_attempt(
                         event=event,
                         service=auth_service,
-                        success=(event.payload == b"AUTH_SUCCESS"),
+                        success=success,
                     )
+
                     honeytoken_status = "NO_MATCH"
                 else:
                     evidences = self.rule_engine.process_event(event)
@@ -672,18 +727,32 @@ class NetworkListener:
 
                 self._submit_telemetry("record_attacker_state", state)
 
-                stage = classify_stage(state)
+                # stage = classify_stage(state)
+                stage = classify_stage(
+                    state,
+                    event.connection_id,
+                    event.timestamp
+                )
                 response_queue = (
                     self._get_response_queue(event.connection_id)
-                    if event.payload and not is_auth_event
+                    if not is_auth_event
                     else None
                 )
 
                 action = None
-                # Empty payload events only register the connection/port.
-                # They must not create an UNKNOWN Q-learning decision.
-                if event.payload and not is_auth_event:
-                    if event.destination_port == 21:
+                if not is_auth_event:
+                    if not event.payload:
+                        # Connection-level decision: only a confirmed scan
+                        # enters RECONNAISSANCE and receives SLOW_RESPONSE.
+                        # Benign connects get NORMAL without creating a
+                        # Q-learning experience for an UNKNOWN stage.
+                        if any(item.rule_name == "PORT_SCAN" for item in evidences):
+                            action = self.policy.select(
+                                stage, state, store_experience=False
+                            )
+                        else:
+                            action = AdaptiveAction.NORMAL
+                    elif event.destination_port in (21, 22):
                         action = AdaptiveAction.NORMAL
                     else:
                         action = self.policy.select(
@@ -692,7 +761,9 @@ class NetworkListener:
                             store_experience=(response_queue is not None),
                         )
 
-                if event.payload and response_queue is not None and action is not None:
+                # Every TCP connection event must release the handler's
+                # connection-level wait, even when no scan was detected.
+                if response_queue is not None and action is not None:
                     instruction = self.deception_engine.translate(action)
                     response_queue.put(
                         PendingResponse(
@@ -703,13 +774,14 @@ class NetworkListener:
                         )
                     )
 
-                    self._submit_telemetry(
-                        "record_response",
-                        source_ip=event.source_ip,
-                        connection_id=event.connection_id,
-                        action=instruction.action,
-                        timestamp=event.timestamp,
-                    )
+                    if event.payload or action == AdaptiveAction.SLOW_RESPONSE:
+                        self._submit_telemetry(
+                            "record_response",
+                            source_ip=event.source_ip,
+                            connection_id=event.connection_id,
+                            action=instruction.action,
+                            timestamp=event.timestamp,
+                        )
 
                 if evidences:
                     rule_names = ", ".join(
@@ -720,6 +792,7 @@ class NetworkListener:
                     )
                     print(
                         f"[DETECTION] ip={event.source_ip} "
+                        f"action={action.name if action else 'NONE'} "
                         f"port={event.destination_port} "
                         f"stage={stage.name} "
                         f"severity={severities} rules={rule_names}"

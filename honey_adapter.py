@@ -17,9 +17,14 @@ class HoneyWebAdapter:
     def __init__(self, listener):
         # As in the source gateway, HTTP owns its detection history; FTP shares credentials only.
         self.listener = SimpleNamespace(
-            rule_engine=RuleEngine(), attacker_tracker=AttackerTracker(),
-            policy=RuleBasePolicy(q_learning=QLearning() if settings.adaptive.enable_q_learning else None),
-            telemetry=listener.telemetry)
+            rule_engine=RuleEngine(),
+            attacker_tracker=AttackerTracker(),
+            policy=RuleBasePolicy(
+                q_learning=QLearning()
+                if settings.adaptive.enable_q_learning else None
+            ),
+            submit_telemetry=listener._submit_telemetry
+        )
         self.deception_engine = listener.deception_engine
         self._lock = RLock()
 
@@ -34,17 +39,27 @@ class HoneyWebAdapter:
             event = NetworkEvent(datetime.now(timezone.utc), source_ip, source_port,
                                  destination_port, 'HTTP', payload, 'web_' + uuid.uuid4().hex)
             listener = self.listener
-            listener.telemetry.record_event(event)
+            listener.submit_telemetry("record_event", event)
             evidence = listener.rule_engine.process_event(event)
             state = listener.attacker_tracker.update_from_event(event)
             for item in evidence:
-                listener.telemetry.record_detection(item)
+                listener.submit_telemetry("record_detection", item)
                 state = listener.attacker_tracker.update_from_detection(item)
-            stage = classify_stage(state)
+            # stage = classify_stage(state)
+            stage = classify_stage(
+                state,
+                event.connection_id,
+                event.timestamp
+            )
             action = listener.policy.select(stage, state)
             instruction = self.deception_engine.translate(action)
-            listener.telemetry.record_attacker_state(state)
-            listener.telemetry.record_response(source_ip, event.connection_id, action)
+            listener.submit_telemetry("record_attacker_state", state)
+            listener.submit_telemetry(
+                "record_response",
+                source_ip=source_ip,
+                connection_id=event.connection_id,
+                action=action
+            )
             raw = self.deception_engine.build_response(
                 instruction, source_ip, 'HTTP', payload, evidence,
                 http_request=dict(method=method, path=path, query=query, body=body, headers=headers))

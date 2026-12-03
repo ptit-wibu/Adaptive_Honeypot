@@ -31,7 +31,7 @@ def main() -> None:
     worker = threading.Thread(target=listener.start, name='NetworkListener')
 
     print("=" * 60)
-    print("          ADAPTIVE HONEYPOT - MVP DEMO")
+    print("          HONEYPOT - DEMO")
     print("=" * 60)
     print("Host:", listener.host)
     print("Service ports:", sorted(listener.service_ports))

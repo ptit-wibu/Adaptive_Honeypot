@@ -100,6 +100,18 @@ class AttackerTracker:
 
         return attacker_state
 
+    # def mark_honeytoken_triggered(
+    #     self,
+    #     attacker_id: str,
+    #     timestamp: datetime | None = None,
+    # ) -> AttackerState:
+    #     state = self.get_or_create(attacker_id, timestamp)
+    #     state.honeytoken_triggered = True
+    #     if timestamp is not None:
+    #         if state.last_seen is None or timestamp > state.last_seen:
+    #             state.last_seen = timestamp
+    #     return state
+    
     def mark_honeytoken_triggered(
         self,
         attacker_id: str,
@@ -107,7 +119,10 @@ class AttackerTracker:
     ) -> AttackerState:
         state = self.get_or_create(attacker_id, timestamp)
         state.honeytoken_triggered = True
+        state.honeytoken_triggered_at = timestamp
+
         if timestamp is not None:
             if state.last_seen is None or timestamp > state.last_seen:
                 state.last_seen = timestamp
+
         return state

@@ -96,6 +96,32 @@ class DeceptionEngine:
 
         raise ValueError(f"Unsupported Action {action}")
 
+    def apply_connection_action(
+        self,
+        instruction: DeceptionInstruction,
+    ) -> None:
+        """Apply connection-level timing deception before the first banner.
+
+        This keeps timing behavior in DeceptionEngine rather than Detection
+        rules or the TCP transport adapter.
+        """
+        if not isinstance(instruction, DeceptionInstruction):
+            raise TypeError("Instruction must be a DeceptionInstruction")
+
+        if instruction.action != AdaptiveAction.SLOW_RESPONSE:
+            return
+
+        delay_ms = instruction.delay_ms
+        if (
+            not isinstance(delay_ms, int)
+            or isinstance(delay_ms, bool)
+            or delay_ms < 0
+        ):
+            raise ValueError("Connection delay must be a non-negative integer")
+
+        if delay_ms:
+            time.sleep(delay_ms / 1000)
+
     def _build_honeytoken_response(
         self,
         source_ip: str,

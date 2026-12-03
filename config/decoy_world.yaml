@@ -480,25 +480,25 @@ decoy_database:
         contact_phone: TEXT
       rows:
       - customer_id: 1
-        company_name: An Phat
-        contact_email: purchasing@anphat.example.test
-        tax_id: '0100000001'
-        contact_phone: 0900000001
+        company_name: Cong Ty TNHH An Phat
+        contact_email: contact@anphat.com.vn
+        tax_id: '0102456789'
+        contact_phone: 0983124567
       - customer_id: 2
-        company_name: Binh Minh
-        contact_email: purchasing@binhminh.example.test
-        tax_id: '0100000002'
-        contact_phone: 0900000002
+        company_name: Cong Ty TNHH Binh Minh
+        contact_email: contact@binhminh.com.vn
+        tax_id: '0101987654'
+        contact_phone: 0912345678
       - customer_id: 3
         company_name: Thanh Cong
-        contact_email: purchasing@thanhcong.example.test
-        tax_id: '0100000003'
-        contact_phone: 0900000003
+        contact_email: contact@thanhcong.com.vn
+        tax_id: '0103456781'
+        contact_phone: 0978123456
       - customer_id: 4
         company_name: Dong Nam
-        contact_email: purchasing@dongnam.example.test
-        tax_id: '0100000004'
-        contact_phone: 0900000004
+        contact_email: contact@dongnam.com.vn
+        tax_id: '0104567892'
+        contact_phone: 0965234789
     tbl_customer_orders:
       sensitive: true
       columns:
@@ -511,74 +511,74 @@ decoy_database:
       rows:
       - order_id: 1001
         customer_id: 1
-        contact_email: purchasing@anphat.example.test
-        tax_id: '0100000001'
+        contact_email: purchasing@anphat.com.vn
+        tax_id: '0102456789'
         contract_value: 185000000
         status: completed
       - order_id: 1002
         customer_id: 2
-        contact_email: purchasing@binhminh.example.test
-        tax_id: '0100000002'
+        contact_email: purchasing@binhminh.com.vn
+        tax_id: '0101987654'
         contract_value: 72500000
         status: completed
       - order_id: 1003
         customer_id: 3
-        contact_email: purchasing@thanhcong.example.test
-        tax_id: '0100000003'
+        contact_email: purchasing@thanhcong.com.vn
+        tax_id: '0103456781'
         contract_value: 96000000
         status: processing
       - order_id: 1004
         customer_id: 4
-        contact_email: purchasing@dongnam.example.test
-        tax_id: '0100000004'
+        contact_email: purchasing@dongnam.com.vn
+        tax_id: '0104567892'
         contract_value: 112000000
         status: completed
       - order_id: 1005
         customer_id: 1
-        contact_email: purchasing@anphat.example.test
-        tax_id: '0100000001'
+        contact_email: purchasing@anphat.com.vn
+        tax_id: '0102456789'
         contract_value: 370000000
         status: processing
       - order_id: 1006
         customer_id: 2
-        contact_email: purchasing@binhminh.example.test
-        tax_id: '0100000002'
+        contact_email: purchasing@binhminh.com.vn
+        tax_id: '0101987654'
         contract_value: 145000000
         status: completed
       - order_id: 1007
         customer_id: 3
-        contact_email: purchasing@thanhcong.example.test
-        tax_id: '0100000003'
+        contact_email: purchasing@thanhcong.com.vn
+        tax_id: '0103456781'
         contract_value: 192000000
         status: completed
       - order_id: 1008
         customer_id: 4
-        contact_email: purchasing@dongnam.example.test
-        tax_id: '0100000004'
+        contact_email: purchasing@dongnam.com.vn
+        tax_id: '0104567892'
         contract_value: 224000000
         status: processing
       - order_id: 1009
         customer_id: 1
-        contact_email: purchasing@anphat.example.test
-        tax_id: '0100000001'
+        contact_email: purchasing@anphat.com.vn
+        tax_id: '0102456789'
         contract_value: 555000000
         status: completed
       - order_id: 1010
         customer_id: 2
-        contact_email: purchasing@binhminh.example.test
-        tax_id: '0100000002'
+        contact_email: purchasing@binhminh.com.vn
+        tax_id: '0101987654'
         contract_value: 217500000
         status: processing
       - order_id: 1011
         customer_id: 3
-        contact_email: purchasing@thanhcong.example.test
-        tax_id: '0100000003'
+        contact_email: purchasing@thanhcong.com.vn
+        tax_id: '0103456781'
         contract_value: 288000000
         status: completed
       - order_id: 1012
         customer_id: 4
-        contact_email: purchasing@dongnam.example.test
-        tax_id: '0100000004'
+        contact_email: purchasing@dongnam.com.vn
+        tax_id: '0104567892'
         contract_value: 336000000
         status: completed
     tbl_admin_credentials:
@@ -602,7 +602,7 @@ decoy_database:
       rows:
       - id: 1
         setting_key: PAYMENT_SECRET
-        setting_value: decoy-payment-secret-2026
+        setting_value: payment-secret-2026
       - id: 2
         setting_key: DB_PASSWORD
         setting_value: NexStoreSecretPass!2026
@@ -643,7 +643,7 @@ web:
       \n<p>The requested URL ${target} was not found on this server.</p>\r\n<hr><center>${server_header}</center>\r\
       \n</body>\r\n</html>"
 http:
-  port: 5000
+  port: 8080
   database_path: data/decoy.sqlite3
 
 

@@ -7,7 +7,7 @@ from config.settings import settings
 class RuleBasePolicy:
     STAGE_ACTION: dict[AttackStage, AdaptiveAction] = {
         #AttackStage.UNKNOWN: AdaptiveAction.NORMAL,
-        AttackStage.INITIAL_ACCESS: AdaptiveAction.MISLEADING_BANNER,
+        AttackStage.INITIAL_ACCESS: AdaptiveAction.NORMAL,
         AttackStage.RECONNAISSANCE: AdaptiveAction.SLOW_RESPONSE,
         AttackStage.EXPLOITATION: AdaptiveAction.HONEYTOKEN_DECEPTION,
         AttackStage.POST_EXPLOITATION: AdaptiveAction.VULNERABLE_SERVICE

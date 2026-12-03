@@ -24,6 +24,7 @@ class AttackerState:
     interaction_count: int = 0
 
     honeytoken_triggered: bool = False
+    honeytoken_triggered_at: datetime | None = None
 
     seen_connection_ids: set[str] = field(default_factory=set) #hỗ trợ theo dõi các connection_id đã thấy để tránh trùng lặp trong việc ghi nhận sự kiện
     current_stage: str = "UNKNOWN"
