@@ -111,6 +111,7 @@ class SSHHoneypotServer:
         command_handler: Callable[[bytes], bytes],
         login_handler: Callable[[], None] | None = None,
         auth_handler: Callable[[str, str], bool] | None = None,
+        logout_handler: Callable[[], None] | None = None,
     ) -> None:
         transport = None
         channel = None
@@ -249,6 +250,11 @@ class SSHHoneypotServer:
                         channel.sendall(bytes([byte]))
 
         finally:
+            if logout_handler is not None:
+                try:
+                    logout_handler()
+                except Exception:
+                    pass
             if channel is not None:
                 try:
                     if not channel.closed:

@@ -111,7 +111,7 @@ class AttackerTracker:
     #         if state.last_seen is None or timestamp > state.last_seen:
     #             state.last_seen = timestamp
     #     return state
-    
+
     def mark_honeytoken_triggered(
         self,
         attacker_id: str,

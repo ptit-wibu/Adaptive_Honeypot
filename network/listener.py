@@ -17,7 +17,7 @@ from deception.engines import DeceptionEngine, DeceptionInstruction
 from deception.ssh_server import SSHHoneypotServer
 from detection.detector import RuleEngine
 from attacker.tracker import AttackerTracker
-from attacker.stage import classify_stage
+from attacker.stage import AttackStage, classify_stage
 from adaptive.policy import RuleBasePolicy
 from adaptive.q_learning import QLearning
 from storage.database import Database
@@ -61,6 +61,10 @@ class NetworkListener:
 
         self.response_queues: dict[str, queue.Queue[PendingResponse]] = {}
         self.response_queue_lock = threading.Lock()
+
+        # Authenticated sessions are tracked per connection, not per source IP.
+        self.authenticated_sessions: set[str] = set()
+        self.authenticated_sessions_lock = threading.RLock()
 
         self.rule_engine = RuleEngine(ghost_ports=self.ghost_ports)
         self.attacker_tracker = AttackerTracker()
@@ -398,6 +402,11 @@ class NetworkListener:
         )
         return success
 
+    def _close_authenticated_session(self, connection_id: str) -> None:
+        """Forget the authenticated state when an SSH session ends."""
+        with self.authenticated_sessions_lock:
+            self.authenticated_sessions.discard(connection_id)
+
     def _run_ssh_session(
         self,
         client_socket: socket.socket,
@@ -408,25 +417,29 @@ class NetworkListener:
             source_ip=addr[0],
             service="SSH",
         )
-        self._get_ssh_server().handle_client(
-            client_socket=client_socket,
-            ssh_banner=banner,
-            command_handler=lambda command: self._process_ssh_command(
-                command=command,
-                addr=addr,
-                connection_id=connection_id,
-            ),
-            login_handler=lambda: self._process_ssh_login(
-                addr=addr,
-                connection_id=connection_id,
-            ),
-            auth_handler=lambda username, password: self._check_ssh_credentials(
-                addr=addr,
-                connection_id=connection_id,
-                username=username,
-                password=password,
-            ),
-        )
+        try:
+            self._get_ssh_server().handle_client(
+                client_socket=client_socket,
+                ssh_banner=banner,
+                command_handler=lambda command: self._process_ssh_command(
+                    command=command,
+                    addr=addr,
+                    connection_id=connection_id,
+                ),
+                login_handler=lambda: self._process_ssh_login(
+                    addr=addr,
+                    connection_id=connection_id,
+                ),
+                logout_handler=lambda: self._close_authenticated_session(connection_id),
+                auth_handler=lambda username, password: self._check_ssh_credentials(
+                    addr=addr,
+                    username=username,
+                    password=password,
+                    connection_id=connection_id,
+                ),
+            )
+        finally:
+            self._close_authenticated_session(connection_id)
 
     def _handle_connection(
         self,
@@ -440,17 +453,8 @@ class NetworkListener:
             destination_port = client_socket.getsockname()[1]
             service = self._get_service(destination_port)
 
-            if service == "SSH":
-                self._run_ssh_session(
-                    client_socket=client_socket,
-                    addr=addr,
-                    connection_id=connection_id,
-                )
-                return
-
-            # The TCP connect event is processed by DetectionWorker before
-            # the first banner/response is sent. This lets PortScan detection
-            # drive the existing Policy -> Deception path.
+            # Consume the TCP connect event before handling any service
+            # traffic so its response cannot be mistaken for a later event.
             connection_queue = self._get_response_queue(connection_id)
             if connection_queue is None:
                 return
@@ -469,6 +473,14 @@ class NetworkListener:
             self.deception_engine.apply_connection_action(
                 connection_pending.instruction
             )
+
+            if service == "SSH":
+                self._run_ssh_session(
+                    client_socket=client_socket,
+                    addr=addr,
+                    connection_id=connection_id,
+                )
+                return
 
             self._send_initial_banner(
                 client_socket=client_socket,
@@ -636,6 +648,8 @@ class NetworkListener:
                 pass
 
             if service == "FTP":
+                with self.authenticated_sessions_lock:
+                    self.authenticated_sessions.discard(connection_id)
                 self.deception_engine.close_honeytoken_session(
                     source_ip=addr[0],
                     connection_id=connection_id,
@@ -683,13 +697,26 @@ class NetworkListener:
 
                     honeytoken_status = "NO_MATCH"
                 else:
-                    evidences = self.rule_engine.process_event(event)
+                    with self.authenticated_sessions_lock:
+                        authenticated_before = event.connection_id in self.authenticated_sessions
+
+                    # Do not run exploit signatures against ordinary commands inside
+                    # an already authenticated SSH/FTP session.
+                    evidences = (
+                        []
+                        if authenticated_before
+                        else self.rule_engine.process_event(event)
+                    )
                     honeytoken_status = self.deception_engine.process_honeytoken_interaction(
                         source_ip=event.source_ip,
                         service=self._get_service(event.destination_port) or "UNKNOWN",
                         connection_id=event.connection_id,
                         payload=event.payload,
                     )
+
+                    if honeytoken_status == "LOGIN_SUCCESS":
+                        with self.authenticated_sessions_lock:
+                            self.authenticated_sessions.add(event.connection_id)
 
                     # FTP authentication outcome is known only after the
                     # honeytoken manager validates the submitted credentials.
@@ -733,6 +760,12 @@ class NetworkListener:
                     event.connection_id,
                     event.timestamp
                 )
+                with self.authenticated_sessions_lock:
+                    session_authenticated = event.connection_id in self.authenticated_sessions
+                if session_authenticated or honeytoken_status == "LOGIN_SUCCESS":
+                    stage = AttackStage.POST_EXPLOITATION
+                    state.current_stage = stage.value
+
                 response_queue = (
                     self._get_response_queue(event.connection_id)
                     if not is_auth_event
@@ -761,6 +794,9 @@ class NetworkListener:
                             store_experience=(response_queue is not None),
                         )
 
+                    if session_authenticated or honeytoken_status == "LOGIN_SUCCESS":
+                        action = AdaptiveAction.VULNERABLE_SERVICE
+
                 # Every TCP connection event must release the handler's
                 # connection-level wait, even when no scan was detected.
                 if response_queue is not None and action is not None:
@@ -782,6 +818,23 @@ class NetworkListener:
                             action=instruction.action,
                             timestamp=event.timestamp,
                         )
+
+                if (
+                    event.destination_port == 21
+                    and event.payload.strip().upper().startswith(b"QUIT")
+                ):
+                    with self.authenticated_sessions_lock:
+                        self.authenticated_sessions.discard(event.connection_id)
+
+                if session_authenticated or honeytoken_status == "LOGIN_SUCCESS":
+                    print(
+                        f"[SESSION] ip={event.source_ip} "
+                        f"connection={event.connection_id} "
+                        f"service={self._get_service(event.destination_port)} "
+                        f"stage={stage.name} "
+                        f"action={action.name if action else 'NONE'} "
+                        f"payload={event.payload!r}"
+                    )
 
                 if evidences:
                     rule_names = ", ".join(
