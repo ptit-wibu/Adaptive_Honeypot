@@ -746,7 +746,10 @@ class NetworkListener:
                         evidence
                     )
 
-                if honeytoken_status == "LOGIN_SUCCESS":
+                if (
+                    honeytoken_status == "LOGIN_SUCCESS"
+                    or event.payload == b"SSH_LOGIN_SUCCESS"
+                ):
                     state = self.attacker_tracker.mark_honeytoken_triggered(
                         attacker_id=event.source_ip,
                         timestamp=event.timestamp,
