@@ -115,6 +115,11 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_responses_source_ip
                 ON adaptive_responses(source_ip);
+
+                CREATE TABLE IF NOT EXISTS report_checkpoints (
+                    checkpoint_key TEXT PRIMARY KEY,
+                    last_timestamp TEXT NOT NULL
+                );
             """)
 
     def save_network_event(self, event: NetworkEvent) -> int:
@@ -273,3 +278,70 @@ class Database:
             )
 
             return result
+
+    def fetch_events_since(self, since_iso: str) -> list[dict]:
+        """Return network events recorded strictly after `since_iso`."""
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT * FROM network_events
+                WHERE timestamp > ?
+                ORDER BY timestamp ASC
+            """, (since_iso,)).fetchall()
+            return [dict(row) for row in rows]
+
+    def fetch_detections_since(self, since_iso: str) -> list[dict]:
+        """Return detection results recorded strictly after `since_iso`."""
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT * FROM detection_results
+                WHERE timestamp > ?
+                ORDER BY timestamp ASC
+            """, (since_iso,)).fetchall()
+            return [
+                {
+                    **dict(row),
+                    "details": json.loads(row["details"]) if row["details"] else {},
+                }
+                for row in rows
+            ]
+
+    def fetch_responses_since(self, since_iso: str) -> list[dict]:
+        """Return adaptive responses recorded strictly after `since_iso`."""
+        with self._connect() as conn:
+            rows = conn.execute("""
+                SELECT * FROM adaptive_responses
+                WHERE timestamp > ?
+                ORDER BY timestamp ASC
+            """, (since_iso,)).fetchall()
+            return [dict(row) for row in rows]
+
+    def fetch_attacker_states(self) -> list[dict]:
+        """Return all persisted attacker states with decoded JSON fields."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM attacker_states").fetchall()
+            results = []
+            for row in rows:
+                item = dict(row)
+                for field in ("unique_ports", "behaviors", "behavior_history"):
+                    item[field] = json.loads(item[field] or "[]")
+                item["honeytoken_triggered"] = bool(item["honeytoken_triggered"])
+                results.append(item)
+            return results
+
+    def get_report_checkpoint(self, key: str = "ai_reporting") -> str:
+        """Get last processed ISO timestamp for reporting, or empty string."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT last_timestamp FROM report_checkpoints WHERE checkpoint_key = ?",
+                (key,),
+            ).fetchone()
+            return row["last_timestamp"] if row else ""
+
+    def set_report_checkpoint(self, last_timestamp: str, key: str = "ai_reporting") -> None:
+        """Persist last processed ISO timestamp for reporting."""
+        with self._connect() as conn:
+            conn.execute("""
+                INSERT INTO report_checkpoints (checkpoint_key, last_timestamp)
+                VALUES (?, ?)
+                ON CONFLICT(checkpoint_key) DO UPDATE SET last_timestamp = excluded.last_timestamp
+            """, (key, last_timestamp))

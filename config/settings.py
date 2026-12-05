@@ -1,5 +1,23 @@
 
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _load_dotenv() -> None:
+    """Load key=value pairs from project .env without overriding existing env vars."""
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
 
 @dataclass
 class AdaptiveSettings:
@@ -62,12 +80,31 @@ class DetectionSettings:
 
 
 @dataclass
+class ReportingSettings:
+    """AI telemetry analysis and email alerting configuration."""
+
+    enable_ai_reporting: bool = True
+    ai_provider: str = "gemini"
+    ai_api_base: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    ai_api_key_env: str = "GEMINI_API_KEY"
+    ai_model: str = "gemini-3.5-flash-lite"
+    ai_timeout_seconds: float = 30.0
+
+    report_interval_seconds: int = 120
+    alert_cooldown_seconds: int = 1800
+
+    telegram_bot_token_env: str = "HONEYPOT_TELEGRAM_BOT_TOKEN"
+    telegram_chat_id_env: str = "HONEYPOT_TELEGRAM_CHAT_ID"
+
+
+@dataclass
 class Settings:
     """Central application settings."""
 
     network: NetworkSettings = field(default_factory=NetworkSettings)
     detection: DetectionSettings = field(default_factory=DetectionSettings)
     adaptive: AdaptiveSettings = field(default_factory=AdaptiveSettings)
+    reporting: ReportingSettings = field(default_factory=ReportingSettings)
 
 
 # Global application settings instance
