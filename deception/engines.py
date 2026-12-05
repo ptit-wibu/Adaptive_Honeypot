@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
+import random
 import time
 from threading import Lock
 
@@ -19,11 +20,14 @@ class DeceptionInstruction:
 
 
 class DeceptionEngine:
-    def __init__(self, slow_response_delay_ms: int = 1000) -> None:
+    def __init__(self, slow_response_delay_ms: int | None = None) -> None:
         if (
-            not isinstance(slow_response_delay_ms, int)
-            or isinstance(slow_response_delay_ms, bool)
-            or slow_response_delay_ms < 0
+            slow_response_delay_ms is not None
+            and (
+                not isinstance(slow_response_delay_ms, int)
+                or isinstance(slow_response_delay_ms, bool)
+                or slow_response_delay_ms < 0
+            )
         ):
             raise ValueError("Slow response must be a non-negative integer")
 
@@ -58,7 +62,11 @@ class DeceptionEngine:
             return DeceptionInstruction(
                 action=action,
                 response_type="NORMAL_RESPONSE",
-                delay_ms=self.slow_response_delay_ms,
+                delay_ms=(
+                    self.slow_response_delay_ms
+                    if self.slow_response_delay_ms is not None
+                    else random.randint(1, 5) * 1000
+                ),
             )
 
         if action == AdaptiveAction.MISLEADING_BANNER:
