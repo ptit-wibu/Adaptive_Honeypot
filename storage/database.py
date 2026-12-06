@@ -189,7 +189,10 @@ class Database:
                     brute_force_count = excluded.brute_force_count,
                     exploit_count = excluded.exploit_count,
                     interaction_count = excluded.interaction_count,
-                    honeytoken_triggered = excluded.honeytoken_triggered
+                    honeytoken_triggered = MAX(
+                        attacker_states.honeytoken_triggered,
+                        excluded.honeytoken_triggered
+                    )
             """, (
                 state.attacker_id,
                 self._serialize_datetime(state.first_seen),
