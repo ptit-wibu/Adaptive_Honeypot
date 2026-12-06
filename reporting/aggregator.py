@@ -5,7 +5,6 @@ from typing import Any
 
 from storage.database import Database
 
-CRITICAL_RULES = {"COMMAND_INJECTION"}
 MAX_SAMPLE_PAYLOADS_PER_IP = 5
 MAX_PAYLOAD_CHARS = 240
 
@@ -96,9 +95,8 @@ class TelemetryAggregator:
                     break
 
             honeytoken_triggered = bool(state.get("honeytoken_triggered", False))
-            has_critical_rule = bool(set(rule_counts) & CRITICAL_RULES)
             has_vulnerable_service = "VULNERABLE_SERVICE" in action_counts
-            is_urgent = honeytoken_triggered or has_critical_rule or has_vulnerable_service
+            is_urgent = honeytoken_triggered or has_vulnerable_service
             if is_urgent:
                 urgent_ips.append(ip)
 
