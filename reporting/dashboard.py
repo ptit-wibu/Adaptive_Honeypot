@@ -7,7 +7,7 @@ DASHBOARD_HTML = """<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>Adaptive Honeypot - SOC Dashboard</title>
+  <title>Honeypot - SOC Dashboard</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
     h1 { margin: 0 0 6px; font-size: 22px; color: #38bdf8; }
@@ -38,7 +38,7 @@ DASHBOARD_HTML = """<!doctype html>
   </style>
 </head>
 <body>
-  <h1>Adaptive Honeypot — SOC Dashboard</h1>
+  <h1>Honeypot — SOC Dashboard</h1>
   <div class="sub">Read-only telemetry monitor (tự động cập nhật mỗi 5 giây)</div>
 
   <div class="filters">
