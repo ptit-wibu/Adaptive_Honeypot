@@ -345,3 +345,78 @@ class Database:
                 VALUES (?, ?)
                 ON CONFLICT(checkpoint_key) DO UPDATE SET last_timestamp = excluded.last_timestamp
             """, (key, last_timestamp))
+
+    def fetch_dashboard_stats(self) -> dict[str, Any]:
+        """Return aggregated read-only statistics for the SOC dashboard."""
+        with self._connect() as conn:
+            total_events = conn.execute("SELECT COUNT(*) FROM network_events").fetchone()[0]
+            total_detections = conn.execute("SELECT COUNT(*) FROM detection_results").fetchone()[0]
+            unique_attackers = conn.execute("SELECT COUNT(*) FROM attacker_states").fetchone()[0]
+            honeytoken_hits = conn.execute(
+                "SELECT COUNT(*) FROM attacker_states WHERE honeytoken_triggered = 1"
+            ).fetchone()[0]
+
+            rules = [
+                dict(r)
+                for r in conn.execute("""
+                    SELECT rule_name AS label, COUNT(*) AS count
+                    FROM detection_results
+                    GROUP BY rule_name
+                    ORDER BY count DESC
+                    LIMIT 10
+                """).fetchall()
+            ]
+            ports = [
+                {"label": str(r["destination_port"]), "count": r["count"]}
+                for r in conn.execute("""
+                    SELECT destination_port, COUNT(*) AS count
+                    FROM network_events
+                    GROUP BY destination_port
+                    ORDER BY count DESC
+                    LIMIT 10
+                """).fetchall()
+            ]
+            actions = [
+                dict(r)
+                for r in conn.execute("""
+                    SELECT action AS label, COUNT(*) AS count
+                    FROM adaptive_responses
+                    GROUP BY action
+                    ORDER BY count DESC
+                """).fetchall()
+            ]
+            attackers = []
+            for row in conn.execute("""
+                SELECT attacker_id, connection_count, honeytoken_triggered, last_seen, behaviors
+                FROM attacker_states
+                ORDER BY connection_count DESC
+                LIMIT 15
+            """).fetchall():
+                item = dict(row)
+                item["honeytoken_triggered"] = bool(item["honeytoken_triggered"])
+                item["behaviors"] = json.loads(item["behaviors"] or "[]")
+                attackers.append(item)
+
+            recent_detections = [
+                dict(r)
+                for r in conn.execute("""
+                    SELECT timestamp, source_ip, rule_name, severity, connection_id
+                    FROM detection_results
+                    ORDER BY detection_id DESC
+                    LIMIT 15
+                """).fetchall()
+            ]
+
+        return {
+            "kpis": {
+                "total_events": total_events,
+                "total_detections": total_detections,
+                "unique_attackers": unique_attackers,
+                "honeytoken_hits": honeytoken_hits,
+            },
+            "rules": rules,
+            "ports": ports,
+            "actions": actions,
+            "attackers": attackers,
+            "recent_detections": recent_detections,
+        }

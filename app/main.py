@@ -10,7 +10,7 @@ from network.listener import NetworkListener
 from honey_gateway import create_app
 from config.decoy_world import decoy_world
 from config.settings import settings
-from reporting import AIAnalyzer, ReportingWorker, TelegramNotifier
+from reporting import AIAnalyzer, ReportingWorker, TelegramNotifier, create_dashboard_app
 from werkzeug.serving import make_server, WSGIRequestHandler
 
 
@@ -20,6 +20,9 @@ class RequestHandler(WSGIRequestHandler):
         if keyword.lower() == 'server' and value == self.version_string():
             return
         super().send_header(keyword, value)
+    def log(self, type, message, *args):
+        pass
+
     def log_message(self, format, *args):
         pass
 
@@ -48,6 +51,24 @@ def main() -> None:
             interval_seconds=rep_cfg.report_interval_seconds,
         )
 
+    dashboard_server = None
+    dashboard_thread = None
+    if settings.reporting.enable_dashboard:
+        rep_cfg = settings.reporting
+        dashboard_app = create_dashboard_app(listener.database)
+        dashboard_server = make_server(
+            rep_cfg.dashboard_host,
+            rep_cfg.dashboard_port,
+            dashboard_app,
+            threaded=True,
+            request_handler=RequestHandler,
+        )
+        dashboard_thread = threading.Thread(
+            target=dashboard_server.serve_forever,
+            name="DashboardServer",
+            daemon=True,
+        )
+
     print("=" * 60)
     print("          HONEYPOT - DEMO")
     print("=" * 60)
@@ -70,6 +91,12 @@ def main() -> None:
         worker.start()
         if reporting_worker is not None:
             reporting_worker.start()
+        if dashboard_thread is not None:
+            dashboard_thread.start()
+            print(
+                f"SOC Dashboard: http://{settings.reporting.dashboard_host}:{dashboard_server.server_port}",
+                flush=True,
+            )
         print(f"HTTP gateway: http://{listener.host}:{server.server_port}", flush=True)
         server.serve_forever()
 
@@ -81,6 +108,9 @@ def main() -> None:
         raise
 
     finally:
+        if dashboard_server is not None:
+            dashboard_server.shutdown()
+            dashboard_server.server_close()
         if reporting_worker is not None:
             reporting_worker.stop()
         server.server_close()

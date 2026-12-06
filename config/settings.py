@@ -96,6 +96,10 @@ class ReportingSettings:
     telegram_bot_token_env: str = "HONEYPOT_TELEGRAM_BOT_TOKEN"
     telegram_chat_id_env: str = "HONEYPOT_TELEGRAM_CHAT_ID"
 
+    enable_dashboard: bool = True
+    dashboard_host: str = "127.0.0.1"
+    dashboard_port: int = 8081
+
 
 @dataclass
 class Settings:
